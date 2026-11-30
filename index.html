@@ -31,9 +31,11 @@
   </script>
   <script type="importmap">
     { "imports": {
-      "three": "./vendor/three/build/three.module.min.js",
-      "three/addons/": "./vendor/three/examples/jsm/",
-      "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.js"
+      "three": "./vendor/r187/three/build/three.module.js",
+      "three/addons/": "./vendor/r187/three/examples/jsm/",
+      "three/examples/jsm/": "./vendor/r187/three/examples/jsm/",
+      "three-mesh-bvh": "./vendor/r187/three-mesh-bvh/index.module.js",
+      "three-gpu-pathtracer": "./vendor/r187/three-gpu-pathtracer/src/index.js"
     } }
   </script>
   <script defer src="vendor/gsap/gsap.min.js"></script>
@@ -62,136 +64,266 @@
 <body data-page="home">
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="intro" id="intro" aria-hidden="true"><img src="assets/infiniviz-full-logo.png" alt="" width="950" height="958"></div>
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro-top">
+      <img class="intro-mark" src="assets/infiniviz-mark-transparent.png" alt="" width="128" height="131">
+      <p>Your vision,<br>our creation</p>
+      <p class="intro-status">Loading<br>the experience</p>
+    </div>
+    <p class="intro-count"><span data-intro-count>0</span><small>%</small></p>
+    <p class="intro-word lv-fins">INFINI<span>V</span>IZ</p>
+  </div>
   <script>
-    try { if (sessionStorage.getItem('ivz-intro') || /[?&](shot|selftest)=/.test(location.search)) document.getElementById('intro').hidden = true; else sessionStorage.setItem('ivz-intro', '1'); } catch (e) {}
+    try { if (sessionStorage.getItem('ivz-intro') || /[?&](shot|selftest)=/.test(location.search) || matchMedia('(prefers-reduced-motion: reduce)').matches) document.getElementById('intro').hidden = true; else sessionStorage.setItem('ivz-intro', '1'); } catch (e) {}
   </script>
 
   <header class="site-header" data-header>
     <div class="container header-inner">
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><span class="menu-lines" aria-hidden="true"><i></i><i></i></span><span class="menu-label">Menu</span></button>
       <a class="brand" href="#top" aria-label="INFINIVIZ — home">
         <img src="assets/infiniviz-mark-transparent.png" alt="" width="34" height="34">
         <span class="brand-name">INFINI<span>V</span>IZ</span>
       </a>
-      <nav class="nav" aria-label="Primary">
-        <ul class="nav-list">
-          <li><a href="#about">Studio</a></li>
-          <li><a href="#services">Services</a></li>
-          <li><a href="#work">Work</a></li>
-          <li><a href="#experience">3D</a></li>
-          <li><a href="#process">Process</a></li>
-          <li><a href="#contact">Contact</a></li>
-        </ul>
-      </nav>
       <div class="header-actions">
-        <a class="btn btn--small header-cta" href="#contact">Start a project <span class="arrow" aria-hidden="true">→</span></a>
-        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><span></span><span></span></button>
+        <a class="btn btn--small btn--pill header-cta" href="#contact">Start a project <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </div>
   </header>
 
   <div class="mobile-menu" id="mobile-menu" aria-label="Menu">
-    <ul>
-      <li><a href="#about">Studio <small>01</small></a></li>
-      <li><a href="#services">Services <small>02</small></a></li>
-      <li><a href="#work">Work <small>03</small></a></li>
-      <li><a href="#experience">3D Experience <small>04</small></a></li>
-      <li><a href="#process">Process <small>05</small></a></li>
-      <li><a href="#contact">Contact <small>06</small></a></li>
-    </ul>
-    <div class="mobile-menu-foot" data-menu-foot></div>
+    <div class="container menu-inner">
+      <nav aria-label="Primary">
+        <ul class="menu-list">
+          <li><a href="#about" data-menu-img="assets/img/residential-townhouses-800.jpg"><small>01</small>Studio</a></li>
+          <li><a href="#work" data-menu-img="assets/img/exterior-800.jpg"><small>02</small>Work</a></li>
+          <li><a href="#experience" data-menu-img="assets/img/interior-lounge-800.jpg"><small>03</small>3D Experience</a></li>
+          <li><a href="#process" data-menu-img="assets/img/interior-kitchen-800.jpg"><small>04</small>Process</a></li>
+          <li><a href="#services" data-menu-img="assets/img/residential-forest-house-800.jpg"><small>05</small>Services</a></li>
+          <li><a href="#contact" data-menu-img="assets/img/apartment-exterior-800.jpg"><small>06</small>Contact</a></li>
+        </ul>
+      </nav>
+      <figure class="menu-preview lv-mask" aria-hidden="true" data-menu-preview><img src="assets/img/residential-townhouses-800.jpg" alt="" width="800" height="471" loading="lazy" decoding="async"></figure>
+    </div>
+    <div class="container"><div class="mobile-menu-foot" data-menu-foot></div></div>
+  </div>
+
+  <div class="chapter-ind" data-chapter-ind aria-hidden="true">
+    <span class="ci-num" data-ci-num>01</span>
+    <span class="ci-bars" data-ci-bars><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="ci-name" data-ci-name>Studio</span>
   </div>
 
   <main id="main">
     <!-- 1. HERO -->
     <section class="hero" id="top" aria-labelledby="hero-title">
-      <div class="hero-media" data-hero-slides>
-        <figure class="hero-slide is-active" data-caption="Life in the landscape — Apartment residence">
+      <div class="hero-media" data-hero-media>
+        <div class="lv-mask lv-reveal" data-hero-lv>
           <img src="assets/img/apartment-exterior-1600.jpg" srcset="assets/img/apartment-exterior-800.jpg 800w, assets/img/apartment-exterior-1600.jpg 1586w" sizes="100vw" alt="3D render of a landscaped contemporary apartment building with planted terraces" width="1586" height="1176" fetchpriority="high">
-        </figure>
-        <figure class="hero-slide" data-caption="At home among the trees — Family home">
-          <img src="assets/img/residential-forest-house-1600.jpg" srcset="assets/img/residential-forest-house-800.jpg 800w, assets/img/residential-forest-house-1600.jpg 1162w" sizes="100vw" alt="3D render of a contemporary family home in a pine forest" width="1162" height="962" loading="lazy" decoding="async">
-        </figure>
-        <figure class="hero-slide" data-caption="Framed by light — Villa exterior">
-          <img src="assets/img/exterior-1600.jpg" srcset="assets/img/exterior-800.jpg 800w, assets/img/exterior-1600.jpg 1310w" sizes="100vw" alt="3D render of a sculptural modern villa among palm trees" width="1310" height="779" loading="lazy" decoding="async">
-        </figure>
-        <figure class="hero-slide" data-caption="Modern residence — Private home">
-          <img src="assets/img/residential-modern-house-1600.jpg" srcset="assets/img/residential-modern-house-800.jpg 800w, assets/img/residential-modern-house-1600.jpg 1171w" sizes="100vw" alt="3D render of a modern white family home framed by mature trees" width="1171" height="961" loading="lazy" decoding="async">
-        </figure>
+        </div>
         <div class="hero-scrim" aria-hidden="true"></div>
       </div>
 
       <div class="container hero-content">
-        <p class="eyebrow" data-hero-fade>Architectural Visualization · Nagpur &amp; Worldwide</p>
-        <h1 class="display hero-title" id="hero-title">
-          <span class="line"><span>Transforming</span></span>
-          <span class="line"><span>Architecture Into</span></span>
-          <span class="line"><span><em>Experiences.</em></span></span>
-        </h1>
-        <div class="hero-row">
-          <p class="hero-sub" data-hero-fade>INFINIVIZ is an architectural visualization and interactive 3D studio. We turn drawings and ideas into photoreal images, films and real-time experiences that help architects, designers and developers win approval before a single brick is laid.</p>
-          <div class="hero-actions" data-hero-fade>
-            <a class="btn btn--primary" href="#work">Explore Projects <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="btn" href="#contact">Contact Us</a>
-            <a class="btn btn--ghost-gold" href="#experience" data-step-inside>Step inside in 3D</a>
+        <p class="hero-kicker" data-hero-fade>Architectural Visualization · Nagpur &amp; Worldwide</p>
+        <div class="hero-top">
+          <p class="hero-word lv-fins" aria-hidden="true">INFINI<span>V</span>IZ</p>
+          <dl class="hero-facts" data-hero-fade>
+            <div><dt>Photoreal</dt><dd>Stills &amp; films</dd></div>
+            <div><dt>Real-time</dt><dd>3D walkthroughs</dd></div>
+          </dl>
+        </div>
+        <div class="hero-bottom">
+          <h1 class="hero-title" id="hero-title">
+            <span class="line"><span>Transforming</span></span>
+            <span class="line"><span>Architecture Into</span></span>
+            <span class="line"><span><em>Experiences.</em></span></span>
+          </h1>
+          <a class="round-btn hero-badge" href="#experience" data-step-inside data-hero-fade><span>Step inside<br>in 3D</span></a>
+          <div class="hero-aside" data-hero-fade>
+            <p class="hero-sub">INFINIVIZ is an architectural visualization and interactive 3D studio. We turn drawings and ideas into photoreal images, films and real-time experiences that help architects, designers and developers win approval before a single brick is laid.</p>
+            <div class="hero-actions">
+              <a class="btn btn--primary btn--pill" href="#work">Explore Projects <span class="arrow" aria-hidden="true">→</span></a>
+              <a class="btn btn--pill" href="#contact">Contact Us</a>
+            </div>
           </div>
         </div>
-        <div class="hero-foot" data-hero-fade>
-          <p class="hero-caption" aria-live="polite"><b>INFINIVIZ</b><span data-hero-caption>Life in the landscape — Apartment residence</span></p>
-          <div class="hero-dots" data-hero-dots role="group" aria-label="Choose hero image"></div>
+        <div class="hero-strip" data-hero-fade>
+          <span><b>INFINIVIZ</b>Life in the landscape — Apartment residence</span>
+          <span>Exterior · Interior · Animation · Interactive 3D</span>
           <a class="scroll-cue" href="#about">Scroll <i aria-hidden="true"></i></a>
         </div>
       </div>
     </section>
 
-    <!-- 2. ABOUT -->
-    <section class="section section--light" id="about" aria-labelledby="about-title">
-      <div class="container">
-        <div class="about-grid">
-          <div data-reveal>
-            <p class="eyebrow">01 — About Infiniviz</p>
-            <h2 class="about-statement" id="about-title">We give unbuilt architecture its first sense of <em>light, material</em> and place.</h2>
-          </div>
-          <div class="about-copy" data-reveal>
-            <p>INFINIVIZ transforms architectural ideas into vivid, considered imagery, helping studios, builders and clients experience a space before it is built.</p>
-            <p>We combine an architect's eye with cinematic lighting, accurate materials and real-time technology, from the first massing model to the final frame, so people can see, feel and explore a design rather than only imagine it.</p>
-            <div class="audiences" aria-label="Who we work with">
-              <span>Architecture studios</span><span>Builders &amp; developers</span><span>Interior designers</span><span>Property marketing</span>
-            </div>
-          </div>
+    <!-- 01. PROLOGUE / ABOUT -->
+    <section class="prologue" id="about" data-chapter="01" data-chapter-name="Studio" aria-labelledby="about-title">
+      <div class="prologue-statement">
+        <div class="container">
+          <p class="chapter-label" data-reveal><svg class="orn" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg>01 — Prologue<svg class="orn orn--r" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg></p>
+          <h2 class="prologue-text" id="about-title" data-word-fill>We give unbuilt architecture its first sense of <em>light, material</em> and place.</h2>
         </div>
+      </div>
 
-        <figure class="about-media" data-reveal>
-          <img data-parallax src="assets/img/residential-townhouses-1600.jpg" srcset="assets/img/residential-townhouses-800.jpg 800w, assets/img/residential-townhouses-1600.jpg 993w" sizes="(max-width: 1560px) 100vw, 1400px" alt="3D render of brick and white contemporary townhouses behind a meadow of poppies" width="993" height="585" loading="lazy" decoding="async">
-          <figcaption>Connected homes — Townhouses</figcaption>
-        </figure>
+      <div class="about-sand">
+        <div class="container">
+          <div class="about-split">
+            <div class="about-sticky">
+              <p class="eyebrow" data-reveal>About Infiniviz</p>
+              <h3 class="about-title" data-reveal>Your vision, <em>our creation</em></h3>
+              <span class="rule" aria-hidden="true"></span>
+              <div class="about-copy" data-reveal>
+                <p>INFINIVIZ transforms architectural ideas into vivid, considered imagery, helping studios, builders and clients experience a space before it is built.</p>
+                <p>We combine an architect's eye with cinematic lighting, accurate materials and real-time technology, from the first massing model to the final frame, so people can see, feel and explore a design rather than only imagine it.</p>
+                <div class="audiences" aria-label="Who we work with">
+                  <span>Architecture studios</span><span>Builders &amp; developers</span><span>Interior designers</span><span>Property marketing</span>
+                </div>
+              </div>
+            </div>
+            <figure class="about-media">
+              <div class="lv-mask lv-reveal" data-louvre>
+                <img data-parallax src="assets/img/residential-townhouses-1600.jpg" srcset="assets/img/residential-townhouses-800.jpg 800w, assets/img/residential-townhouses-1600.jpg 993w" sizes="(max-width: 900px) 100vw, 50vw" alt="3D render of brick and white contemporary townhouses behind a meadow of poppies" width="993" height="585" loading="lazy" decoding="async">
+              </div>
+              <figcaption><span>Connected homes — Townhouses</span><span>INFINIVIZ</span></figcaption>
+            </figure>
+          </div>
 
-        <div class="pillars">
-          <article class="pillar" data-reveal>
-            <span class="num">01</span>
-            <h3 class="h3">Architectural visualization</h3>
-            <p>Photoreal exterior and interior stills composed like architectural photography, with considered light, honest materials and believable context.</p>
-          </article>
-          <article class="pillar" data-reveal>
-            <span class="num">02</span>
-            <h3 class="h3">3D modeling</h3>
-            <p>Precise, production-ready models built from your CAD, BIM files or sketches, ready for rendering, animation and real-time use.</p>
-          </article>
-          <article class="pillar" data-reveal>
-            <span class="num">03</span>
-            <h3 class="h3">Interactive experiences</h3>
-            <p>Browser-based 3D viewers and walkthroughs that let buyers and stakeholders explore a project on any device, with nothing to install.</p>
-          </article>
+          <div class="pillars">
+            <article class="pillar" data-reveal>
+              <span class="num">01</span>
+              <h3 class="h3">Architectural visualization</h3>
+              <p>Photoreal exterior and interior stills composed like architectural photography, with considered light, honest materials and believable context.</p>
+            </article>
+            <article class="pillar" data-reveal>
+              <span class="num">02</span>
+              <h3 class="h3">3D modeling</h3>
+              <p>Precise, production-ready models built from your CAD, BIM files or sketches, ready for rendering, animation and real-time use.</p>
+            </article>
+            <article class="pillar" data-reveal>
+              <span class="num">03</span>
+              <h3 class="h3">Interactive experiences</h3>
+              <p>Browser-based 3D viewers and walkthroughs that let buyers and stakeholders explore a project on any device, with nothing to install.</p>
+            </article>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 3. SERVICES -->
-    <section class="section" id="services" aria-labelledby="services-title">
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span>Your vision, <em>our creation</em> <svg class="orn" viewBox="0 0 10 10"><path d="M5 0l5 5-5 5-5-5z"/></svg></span>
+        <span>Transforming architecture into <em>experiences</em> <svg class="orn" viewBox="0 0 10 10"><path d="M5 0l5 5-5 5-5-5z"/></svg></span>
+        <span>Your vision, <em>our creation</em> <svg class="orn" viewBox="0 0 10 10"><path d="M5 0l5 5-5 5-5-5z"/></svg></span>
+        <span>Transforming architecture into <em>experiences</em> <svg class="orn" viewBox="0 0 10 10"><path d="M5 0l5 5-5 5-5-5z"/></svg></span>
+      </div>
+    </div>
+
+    <!-- 02. WORK -->
+    <section class="work" id="work" data-chapter="02" data-chapter-name="Work" aria-labelledby="work-title">
+      <div class="container work-head">
+        <p class="chapter-label" data-reveal><svg class="orn" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg>02 — Featured Projects<svg class="orn orn--r" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg></p>
+        <h2 class="scatter" id="work-title" data-reveal><span class="sc sc-1">Made <small>to</small> feel</span> <span class="sc sc-2"><em>almost</em></span> <span class="sc sc-3">real.</span></h2>
+        <p class="lead" data-reveal>A closer look at residential architecture and interiors. Select a discipline to explore the collection, or open a project for the full image.</p>
+      </div>
+
+      <div class="featured" data-featured aria-label="Featured projects">
+        <div class="featured-stage" data-featured-stage>
+          <div class="featured-bar" aria-hidden="true"><span>Featured work</span><ol data-featured-bar></ol></div>
+        </div>
+      </div>
+
+      <div class="container">
+        <div class="filters" role="group" aria-label="Filter projects" data-filters data-reveal></div>
+        <div class="projects-grid" data-projects aria-live="polite"></div>
+        <noscript><p class="muted">Enable JavaScript to browse the project gallery.</p></noscript>
+      </div>
+    </section>
+
+    <!-- 03. INTERACTIVE 3D EXPERIENCE -->
+    <section class="section experience" id="experience" data-chapter="03" data-chapter-name="3D Experience" aria-labelledby="exp-title">
+      <div class="container exp-head">
+        <p class="chapter-label" data-reveal><svg class="orn" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg>03 — Interactive 3D Experience<svg class="orn orn--r" viewBox="0 0 44 9" aria-hidden="true"><path d="M0 4.5h33M39 1l3.5 3.5L39 8l-3.5-3.5z"/></svg></p>
+        <h2 class="scatter scatter--exp" id="exp-title" data-reveal><span class="sc sc-1">Step inside.</span> <span class="sc sc-3"><em>Look around.</em></span></h2>
+        <p class="lead" data-reveal data-exp-lead>The InfiniViz Residence, built entirely in code with Three.js: look around in 360°, walk through the rooms, orbit the whole apartment, and change the materials and the light.</p>
+      </div>
+
+      <div class="viewer-wrap">
+        <div class="viewer is-idle" data-viewer data-reveal>
+          <div class="viewer-loading" aria-hidden="true">Loading 3D scene…</div>
+          <div class="viewer-fallback">
+            <p data-fallback-msg>Interactive 3D isn't available in this browser.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="container">
+        <dl class="viewer-meta" data-reveal>
+          <div><dt>Controls</dt><dd>Inside: drag to look, click the floor or use WASD to walk. Outside: drag to rotate, scroll to zoom, right-drag to pan.</dd></div>
+          <div><dt>The model</dt><dd data-exp-model>Built in code with Three.js (WebGL). Materials and selected furniture are CC0 scans. A studio showcase, not a client project.</dd></div>
+          <div><dt>For your project</dt><dd>We build the same kind of experience from your own CAD/BIM model, optimised for the web.</dd></div>
+        </dl>
+        <p class="exp-open" data-reveal><a class="link-arrow" href="interior.html">Open the full-screen experience <span aria-hidden="true">↗</span></a></p>
+
+        <div class="experiences">
+          <div class="experiences-head" data-reveal>
+            <div>
+              <p class="eyebrow">Published experiences</p>
+              <h3 class="experiences-title">Step inside a real space.</h3>
+            </div>
+          </div>
+          <div class="experience-list" data-experiences></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. PROCESS -->
+    <section class="section section--light" id="process" data-chapter="04" data-chapter-name="Process" aria-labelledby="process-title">
       <div class="container">
         <div class="section-head">
           <div data-reveal>
-            <p class="eyebrow">02 — Our Services</p>
+            <p class="eyebrow">04 — Our Process</p>
+            <h2 class="h2" id="process-title">Clear at <em>every stage.</em></h2>
+          </div>
+          <p class="lead" data-reveal>A focused collaboration from first brief to final frame, with clear review points so there are no surprises.</p>
+        </div>
+        <div class="process-track">
+          <div class="process-line" aria-hidden="true"><i data-process-line></i></div>
+          <ol class="process-steps">
+            <li class="process-step" data-reveal>
+              <span class="num">01</span>
+              <h3 class="h3">Concept</h3>
+              <p>We review your drawings, references and goals, then agree on views, mood, deliverables and timeline.</p>
+            </li>
+            <li class="process-step" data-reveal>
+              <span class="num">02</span>
+              <h3 class="h3">3D Modeling</h3>
+              <p>We build an accurate model from your CAD, BIM or sketches, including context, landscape and furniture.</p>
+            </li>
+            <li class="process-step" data-reveal>
+              <span class="num">03</span>
+              <h3 class="h3">Materials &amp; Lighting</h3>
+              <p>Physically based materials, daylight studies and lighting design set the atmosphere of every view.</p>
+            </li>
+            <li class="process-step" data-reveal>
+              <span class="num">04</span>
+              <h3 class="h3">Rendering</h3>
+              <p>Draft renders for your feedback, then high-resolution final frames, animation or real-time builds.</p>
+            </li>
+            <li class="process-step" data-reveal>
+              <span class="num">05</span>
+              <h3 class="h3">Final Delivery</h3>
+              <p>Retouched images, edited films or deployed web experiences, delivered in the formats you need.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05. SERVICES -->
+    <section class="section" id="services" data-chapter="05" data-chapter-name="Services" aria-labelledby="services-title">
+      <div class="container">
+        <div class="section-head">
+          <div data-reveal>
+            <p class="eyebrow">05 — Our Services</p>
             <h2 class="h2" id="services-title">Everything a project needs to be <em>seen.</em></h2>
           </div>
           <p class="lead" data-reveal>From a single hero image to a complete marketing package, each service can stand alone or combine into one consistent visual story.</p>
@@ -256,157 +388,8 @@
       </div>
     </section>
 
-    <!-- 4. FEATURED PROJECTS -->
-    <section class="section section--panel" id="work" aria-labelledby="work-title">
-      <div class="container">
-        <div class="section-head">
-          <div data-reveal>
-            <p class="eyebrow">03 — Featured Projects</p>
-            <h2 class="h2" id="work-title">Made to feel <em>almost real.</em></h2>
-          </div>
-          <p class="lead" data-reveal>A closer look at residential architecture and interiors. Select a discipline to explore the collection, or open a project for the full image.</p>
-        </div>
-
-        <div class="filters" role="group" aria-label="Filter projects" data-filters data-reveal></div>
-        <div class="projects-grid" data-projects aria-live="polite"></div>
-        <noscript><p class="muted">Enable JavaScript to browse the project gallery.</p></noscript>
-      </div>
-    </section>
-
-    <!-- 5. INTERACTIVE 3D EXPERIENCE -->
-    <section class="section experience" id="experience" aria-labelledby="exp-title">
-      <div class="container">
-        <div class="section-head">
-          <div data-reveal>
-            <p class="eyebrow">04 — Interactive 3D Experience</p>
-            <h2 class="h2" id="exp-title">Step inside. <em>Look around.</em></h2>
-          </div>
-          <p class="lead" data-reveal data-exp-lead>A live, real-time rendered villa, not a video. Walk through the rooms in first person, orbit around the building, change the time of day, or cut a section through it.</p>
-        </div>
-
-        <div class="viewer is-idle" data-viewer data-reveal>
-          <div class="viewer-loading" aria-hidden="true">Loading 3D scene…</div>
-          <div class="viewer-activate">
-            <div class="va-actions">
-              <button class="va-btn va-btn--primary" type="button" data-walk-enter="living">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 21V9l8-6 8 6v12"/><path d="M10 21v-6h4v6"/></svg>Step inside
-              </button>
-              <button class="va-btn" type="button" data-viewer-activate>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Explore around
-              </button>
-            </div>
-          </div>
-          <div class="viewer-fade" data-viewer-fade aria-hidden="true"></div>
-          <div class="viewer-ui">
-            <p class="vu-label">Concept villa · <b data-viewer-status>Golden hour</b></p>
-            <div class="vu-group vu-rooms" role="group" aria-label="Rooms">
-              <button class="vu-btn" type="button" data-spot="living" aria-pressed="true">Living</button>
-              <button class="vu-btn" type="button" data-spot="kitchen" aria-pressed="false">Kitchen</button>
-              <button class="vu-btn" type="button" data-spot="dining" aria-pressed="false">Dining</button>
-              <button class="vu-btn" type="button" data-spot="study" aria-pressed="false">Study</button>
-              <button class="vu-btn" type="button" data-spot="bedroom" aria-pressed="false">Bedroom</button>
-              <button class="vu-btn" type="button" data-spot="terrace" aria-pressed="false">Terrace</button>
-            </div>
-            <button class="vu-exit" type="button" data-walk-exit>
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Exit walkthrough
-            </button>
-            <p class="vu-hint">Drag to look around · click the floor to walk · WASD / arrow keys</p>
-            <div class="vu-pad" role="group" aria-label="Move">
-              <button class="vu-btn vu-icon" type="button" data-move="fwd" aria-label="Walk forward"><svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-move="left" aria-label="Turn left"><svg viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-move="back" aria-label="Walk back"><svg viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-move="right" aria-label="Turn right"><svg viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
-            </div>
-            <div class="vu-group vu-time" role="group" aria-label="Time of day">
-              <button class="vu-btn" type="button" data-time="day" aria-pressed="false">Day</button>
-              <button class="vu-btn" type="button" data-time="golden" aria-pressed="true">Dusk</button>
-              <button class="vu-btn" type="button" data-time="night" aria-pressed="false">Night</button>
-            </div>
-            <div class="vu-group vu-views" role="group" aria-label="Camera views">
-              <button class="vu-btn" type="button" data-view="front" aria-pressed="true">Front</button>
-              <button class="vu-btn" type="button" data-view="aerial" aria-pressed="false">Aerial</button>
-              <button class="vu-btn" type="button" data-view="pool" aria-pressed="false">Poolside</button>
-              <button class="vu-btn" type="button" data-view="cantilever" aria-pressed="false">Cantilever</button>
-              <button class="vu-btn" type="button" data-view="rear" aria-pressed="false">Rear</button>
-              <button class="vu-btn vu-btn--accent" type="button" data-walk-enter="living">Step inside</button>
-            </div>
-            <div class="vu-group vu-tools" role="group" aria-label="Viewer tools">
-              <button class="vu-btn vu-icon" type="button" data-zoom="in" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-zoom="out" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-toggle="section" aria-pressed="false" aria-label="Section view: remove roof and upper floor"><svg viewBox="0 0 16 16"><path d="M2 6h12M2 6l3-3h6l3 3M3 6v7h10V6"/><path d="M1 9.5h14" stroke-dasharray="2 1.5"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-toggle="rotate" aria-pressed="true" aria-label="Auto-rotate"><svg viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11 3.4"/><path d="M11 1v3h3"/></svg></button>
-              <button class="vu-btn vu-icon" type="button" data-fullscreen aria-label="Full screen"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
-            </div>
-          </div>
-          <div class="viewer-fallback">
-            <img src="assets/concept-villa.svg" alt="Line drawing of the concept villa used in the 3D viewer" width="1600" height="900" loading="lazy">
-            <p data-fallback-msg>Interactive 3D isn't available in this browser, so a drawing of the model is shown instead.</p>
-          </div>
-        </div>
-
-        <dl class="viewer-meta" data-reveal>
-          <div><dt>Controls</dt><dd>Inside: drag to look, click the floor or use WASD to walk. Outside: drag to rotate, scroll to zoom, right-drag to pan.</dd></div>
-          <div><dt>The model</dt><dd data-exp-model>A concept villa modelled in code for this demo. It is not a client project.</dd></div>
-          <div><dt>For your project</dt><dd>We build the same kind of experience from your own CAD/BIM model, optimised for the web.</dd></div>
-        </dl>
-
-        <div class="experiences">
-          <div class="experiences-head" data-reveal>
-            <div>
-              <p class="eyebrow">Published experiences</p>
-              <h3 class="h3" style="margin-top:16px">Step inside a real space.</h3>
-            </div>
-          </div>
-          <div class="experience-list" data-experiences></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6. PROCESS -->
-    <section class="section section--light" id="process" aria-labelledby="process-title">
-      <div class="container">
-        <div class="section-head">
-          <div data-reveal>
-            <p class="eyebrow">05 — Our Process</p>
-            <h2 class="h2" id="process-title">Clear at <em>every stage.</em></h2>
-          </div>
-          <p class="lead" data-reveal>A focused collaboration from first brief to final frame, with clear review points so there are no surprises.</p>
-        </div>
-        <div class="process-track">
-          <div class="process-line" aria-hidden="true"><i data-process-line></i></div>
-          <ol class="process-steps">
-            <li class="process-step" data-reveal>
-              <span class="num">01</span>
-              <h3 class="h3">Concept</h3>
-              <p>We review your drawings, references and goals, then agree on views, mood, deliverables and timeline.</p>
-            </li>
-            <li class="process-step" data-reveal>
-              <span class="num">02</span>
-              <h3 class="h3">3D Modeling</h3>
-              <p>We build an accurate model from your CAD, BIM or sketches, including context, landscape and furniture.</p>
-            </li>
-            <li class="process-step" data-reveal>
-              <span class="num">03</span>
-              <h3 class="h3">Materials &amp; Lighting</h3>
-              <p>Physically based materials, daylight studies and lighting design set the atmosphere of every view.</p>
-            </li>
-            <li class="process-step" data-reveal>
-              <span class="num">04</span>
-              <h3 class="h3">Rendering</h3>
-              <p>Draft renders for your feedback, then high-resolution final frames, animation or real-time builds.</p>
-            </li>
-            <li class="process-step" data-reveal>
-              <span class="num">05</span>
-              <h3 class="h3">Final Delivery</h3>
-              <p>Retouched images, edited films or deployed web experiences, delivered in the formats you need.</p>
-            </li>
-          </ol>
-        </div>
-      </div>
-    </section>
-
-    <!-- 7. CONTACT -->
-    <section class="section contact" id="contact" aria-labelledby="contact-title">
+    <!-- 06. CONTACT -->
+    <section class="section contact" id="contact" data-chapter="06" data-chapter-name="Contact" aria-labelledby="contact-title">
       <div class="contact-field-bg" data-point-field aria-hidden="true"></div>
       <div class="container">
         <div class="contact-grid">
@@ -459,7 +442,7 @@
     </section>
 
     <!-- LOCATION (kept from the original site) -->
-    <section class="location" id="location" aria-labelledby="location-title">
+    <section class="location" id="location" data-chapter="06" data-chapter-name="Contact" aria-labelledby="location-title">
       <div class="container">
         <div class="location-grid">
           <div data-reveal>
@@ -522,6 +505,25 @@
       </div>
     </div>
   </footer>
+
+  <div class="gallery" role="dialog" aria-modal="true" aria-label="Project gallery" hidden data-gallery>
+    <div class="gallery-stage" data-gallery-stage></div>
+    <div class="gallery-top">
+      <p class="gallery-count"><span data-g-index>01</span><small>/ <span data-g-total>12</span></small></p>
+      <button class="gallery-close" type="button" data-gallery-close aria-label="Close gallery">Close <span aria-hidden="true">×</span></button>
+    </div>
+    <div class="gallery-bottom">
+      <div>
+        <div class="ff-chips" data-g-chips></div>
+        <h2 class="gallery-title" data-g-title></h2>
+        <a class="link-arrow" href="#" data-g-link>View project <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="gallery-nav">
+        <button class="gallery-arrow" type="button" data-gallery-prev aria-label="Previous image"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg></button>
+        <button class="gallery-arrow" type="button" data-gallery-next aria-label="Next image"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      </div>
+    </div>
+  </div>
 
   <div class="cursor" aria-hidden="true" data-cursor></div>
 </body>

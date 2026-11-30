@@ -1,92 +1,49 @@
-# INFINIVIZ: Blender → Website → GitHub workflow
+# INFINIVIZ: tools
 
-Three commands take a Blender project to the live "Step inside. Look around." section (04).
-Run them from the repository folder in PowerShell.
+Run these from the repository folder in PowerShell. This PC blocks `.ps1` scripts by default, so use the
+`.cmd` launchers: they run the matching `.ps1` with a one-off `-ExecutionPolicy Bypass` and change no system setting.
 
 ```powershell
-.\tools\export.cmd -Project nimesh-bedroom -Blend "D:\INFINIVIZ\Nimesh Bedroom\Nimesh Bedroom.blend"
-.\tools\sync-assets.cmd -Project nimesh-bedroom -Feature
-.\tools\publish.cmd -Publish -Message "Add Nimesh Bedroom 3D experience"
+.\tools\test-site.cmd                                   # every check, then headless browser tests
+.\tools\publish.cmd                                     # tests + dry run (shows what would be published)
+.\tools\publish.cmd -Publish -Message "Describe the change"   # commit, push, wait for Pages, check the live files
 ```
 
-| Step | What it does | Stops if… |
+| Script | What it does | Stops if… |
 |---|---|---|
-| `export.ps1` | Opens the .blend in Blender (in the background; the file is never saved). Validates it, renders 9 equirectangular panoramas in Cycles on the GPU (4096×2048 + 2K + thumbnails), exports a Draco GLB and the textures, and writes `manifest.json`. | A camera, texture, material or world is missing, a render fails, or the GLB is invalid or over the size limit |
-| `sync-assets.ps1` | Validates the export again, backs up the current website copy to `..\infiniviz-backups\`, copies model, panoramas and thumbnails to `experiences/<project>/`, and updates `experiences/registry.json`. `-Feature` shows the project in Section 04. | Anything is missing or wrong (nothing is copied) |
+| `test-site.ps1` | Checks every local link and asset (including every KTX2 texture, glTF model and backplate the Section 04 interior uses), then loads the site in headless Microsoft Edge at desktop and phone size with the built-in self-test: no JS errors, all sections, 12 projects, no sideways scrolling, the 3D interior starts, every viewpoint renders, every mode works, and the walkthrough never enters walls or furniture. The self-test runs in real time through Edge's DevTools protocol (up to `-LimitSec 480` per size; about 1–2 minutes with software rendering). Screenshots, including the rendered interior at both sizes, go to `..\infiniviz-test-results\`. | Any check fails |
 | `publish.ps1` | Runs `test-site.ps1`. Without `-Publish` it only shows what would change. With `-Publish`: commit → push → wait for GitHub Pages → check the live files. | Any test fails (nothing is committed) |
+| `diagnose-viewer.ps1` | Reproduces Section 04 start-up problems in headless Edge (normal, CDN blocked, no WebGL, WebGL1 only). | — |
+| `vendor-sync.ps1` | Re-copies GSAP and Lenis into `vendor/` (only when upgrading). | — |
 
-`test-site.ps1` can be run on its own. It checks every link and asset, then loads the site in headless Microsoft Edge at desktop and phone size. It checks: no errors, all sections, 12 projects, no sideways scrolling, the 3D viewer loads, all panoramas load, every mode works, and walking from every viewpoint never passes through walls. Screenshots go to `..\infiniviz-test-results\`.
+## Section 04: the InfiniViz Residence (built in code)
+The interior is built entirely in code with Three.js r187 (`js/interior/`). No Blender, no pre-rendered images.
 
-## Folders
 ```
-<repo>\                         the website (everything here is public on GitHub Pages)
-  experiences\registry.json     which projects exist and which one Section 04 shows
-  experiences\<project>\        model\<project>.glb, panoramas\, panoramas\2k\, thumbnails\, manifest.json
-  tools\                        these scripts, and tools\blender\projects\<project>.json configs
-..\infiniviz-exports\<project>\ raw Blender output, including textures\ and export-report.json (not public)
-..\infiniviz-backups\           automatic backups before each sync (not public)
-..\infiniviz-test-results\      test reports and screenshots (not public)
+js/interior/scene.js       the apartment: room shell, glazing, kitchen, joinery, sofa, lights, viewpoints, model placements
+js/interior/geometry.js    herringbone parquet, upholstery, cushions, curtains, books, stools, tap
+js/interior/materials.js   PBR materials from CC0 scans, KTX2 by device (desktop 4K colour, phones 2K)
+js/interior/post.js        GTAO, bloom, AgX, grade, SMAA; firefly filter + denoiser for Photo mode
+js/interior/viewer.js      360°, walkthrough, free camera, Photo (path traced), materials and lighting panels, self-test API
+interior.html              the same viewer full screen
+assets/interior/           web assets: tex/<material>/*.ktx2, models/<id>/<id>.gltf (KTX2 textures), sky/garden_{8k,4k}.jpg
+vendor/r187/               Three.js r187, three-mesh-bvh 0.10.0, three-gpu-pathtracer 0.0.28 (no CDN at runtime)
 ```
-.blend files, exports and backups are never committed (see `.gitignore`).
 
-## Starting from SketchUp (optional)
-Blender 5.x cannot open `.skp` or import COLLADA (`.dae`). In SketchUp use **File › Export › 3D Model › FBX**
-(Options: tick *Export texture maps*, units *Meters*), then:
+### Rebuilding the web assets
+Source files live outside the website in `..\infiniviz-assets\` (CC0 downloads from Poly Haven and ambientCG,
+and Binomial's Basis Universal encoder). To rebuild `assets\interior\` after changing a texture or model:
+
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup --python-exit-code 1 --python tools\blender\import_model.py -- --input "D:\INFINIVIZ\Nimesh Bedroom\Nimesh.fbx" --out "D:\INFINIVIZ\Nimesh Bedroom\Nimesh Bedroom.blend" --d5-meta "D:\DESKTOP\nimesh bedroom 360\D5VirtualTour_25780a\_Resource\meta.json"
+.\tools\interior\build-assets.ps1     # resize, pack ARM maps, encode KTX2, rewrite glTFs, backplate; skips up-to-date files
 ```
-It reports size, triangles, materials and missing textures, packs textures, and adds an editable daylight setup.
-With `--d5-meta` it places cameras at the real D5 tour positions, but only if they all land inside the room.
-Add `--camera-map '{"9":"CAM_01_Bed", ...}'` to name them directly. It never overwrites an existing .blend.
-Open the result in Blender, check the cameras and lighting, then run `export.ps1`.
 
-## Preparing a Blender project
-1. **Cameras:** create one camera per viewpoint, named exactly as in the project config. For Nimesh Bedroom:
-   `CAM_01_Bed`, `CAM_02_Entrance`, `CAM_03_Wardrobe`, `CAM_04_TV_Unit`, `CAM_05_Window`, `CAM_06_Seating`,
-   `CAM_07_Ceiling`, `CAM_08_Bathroom`, `CAM_09_Full_Room`. Place each one at eye height (about 1.5–1.6 m).
-   The panorama uses its position and heading, and the horizon is kept level automatically. The walkthrough also starts from these positions.
-2. **Materials:** use Principled BSDF with image textures; these export as PBR materials. Keep all textures with the file (File › External Data › Pack Resources) or next to it.
-3. **Optimize for the web:** aim for under ~1.5 M triangles and textures of 2K or less. Apply or remove heavy modifiers, and delete hidden helper objects.
-   The GLB must stay under 80 MB (GitHub refuses files over 100 MB).
-4. **Material options (optional):** create the alternative materials and tick **Fake User** (shield icon) on each, or Blender
-   drops unused materials on save. Then list them under `material_options` in the config.
-5. **Lighting variants (optional):** create e.g. a `World_Night` world (with Fake User) and a `Night_Lights` collection
-   (disabled in renders by default). Then add `{ "id": "night", "label": "Night", "world": "World_Night", "show_collections": ["Night_Lights"] }`
-   to `lighting_variants`. Each variant renders its own validated set of 9 panoramas. In the 3D modes,
-   lighting is a real-time approximation; baked Blender lighting does not change dynamically.
+* Room materials: colour 4K + 2K (ETC1S), normal 2K + 1K (UASTC + RDO + Zstandard), ARM 2K + 1K (ETC1S).
+* Models: glTF with `KHR_texture_basisu` (colour 2K, normal and ARM 1K).
+* `encode-ktx2.cjs` runs Binomial's official WebAssembly encoder in Node, nothing to install. The 64-bit build
+  (`..\infiniviz-assets\tools\basis64`) is needed for 4096 × 4096; the 32-bit build stops at 12.6 Mpx.
+* `vendor-r187.mjs` re-copies the Three.js r187 files into `vendor/r187/` (instructions in the file).
 
-Check a file without rendering: `.\tools\export.cmd -Project nimesh-bedroom -Blend "...blend" -ValidateOnly`
-Quick low-quality test: add `-Samples 32`. Higher resolution: `-Resolution 8192`.
-
-## A new project
-Copy `tools\blender\projects\nimesh-bedroom.json` to `<new-id>.json`, edit the id, title, views and camera names, and run the three commands with `-Project <new-id>`.
-
-## Checking the pipeline on a new PC
-`pipeline-test.json` with `tools\blender\make_test_fixture.py` builds a plain test room and runs the whole chain.
-It is marked `test_fixture`, so the live site never shows it and `test-site.ps1` and `publish.ps1` refuse to publish it.
-
-## Running the scripts on Windows
-This PC's PowerShell blocks `.ps1` scripts (execution policy "Restricted"). Use the `.cmd` launchers in `tools\`:
-they run the matching `.ps1` with a one-off `-ExecutionPolicy Bypass`, without changing any system setting.
-
-## InfiniViz showcase (Section 04 environment)
-The Section 04 environment is an original InfiniViz showcase apartment built entirely by script.
-It's a studio demo, not a client project.
-```powershell
-.\tools\vendor-sync.cmd                      # once: local copies of three.js etc. (already in the repo)
-powershell -ExecutionPolicy Bypass -File .\tools\assets\fetch-polyhaven.ps1   # CC0 textures + HDRIs -> ..\infiniviz-assets\polyhaven
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup --python tools\blender\showcase\build_showcase.py -- --assets ..\infiniviz-assets\polyhaven --out "..\infiniviz-assets\showcase\InfiniViz Showcase.blend"
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b "..\infiniviz-assets\showcase\InfiniViz Showcase.blend" --python tools\blender\preview_render.py -- --config tools\blender\projects\infiniviz-showcase.json --out ..\infiniviz-exports\infiniviz-showcase-previews
-.\tools\export.cmd -Project infiniviz-showcase -Blend "..\infiniviz-assets\showcase\InfiniViz Showcase.blend"
-.\tools\sync-assets.cmd -Project infiniviz-showcase -Feature
-.\tools\publish.cmd                          # tests + dry run; add -Publish only after approval
-```
-Material options, lighting variants (Day / Evening / Night) and web lighting presets live in
-`tools\blender\projects\infiniviz-showcase.json`. Every configurator choice gets a Cycles-rendered thumbnail.
-
-## Blender MCP (live editing from Claude)
-* Claude Code user settings (`C:\Users\User\.claude.json`) contain a `blender` MCP server: `uvx blender-mcp` (v2.0.0).
-* In Blender 5.2, enable the **Blender MCP** add-on (v1.8; already installed). In the 3D Viewport press **N**, open the
-  **BlenderMCP** tab and click **Connect to MCP server** (port 9876).
-* Start a new Claude Code session; the Blender tools then appear. They can inspect the open scene, objects and materials and run Python.
-* MCP is only for interactive work. The website never depends on Blender running; exports are static files.
+### Adding a scanned model
+Download the CC0 glTF (4K) into `..\infiniviz-assets\polyhaven\models-4k\<id>\`, add `<id>` to the model list in
+`build-assets.ps1`, run it, then add a line to `PLACEMENTS` in `js/interior/scene.js` (position, rotation, options).

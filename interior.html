@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>InfiniViz Residence — interactive 3D interior | INFINIVIZ</title>
+  <meta name="description" content="Step inside the InfiniViz Residence: a photorealistic open-plan interior built in code with Three.js. Look around in 360°, walk through, orbit the apartment and change materials and light.">
+  <meta name="theme-color" content="#1b1915">
+  <link rel="canonical" href="https://hasoriya45-bot.github.io/infiniviz-website/interior.html">
+  <link rel="icon" type="image/png" href="assets/infiniviz-mark.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/r187/three/build/three.module.js",
+      "three/addons/": "./vendor/r187/three/examples/jsm/",
+      "three/examples/jsm/": "./vendor/r187/three/examples/jsm/",
+      "three-mesh-bvh": "./vendor/r187/three-mesh-bvh/index.module.js",
+      "three-gpu-pathtracer": "./vendor/r187/three-gpu-pathtracer/src/index.js"
+    } }
+  </script>
+  <style>
+    html, body { height: 100%; overflow: hidden; background: var(--night); }
+    .viewer.is-project, .viewer { position: fixed; inset: 0; height: auto !important; min-height: 0; border: 0; border-radius: 0; }
+    .iv-back { position: fixed; z-index: 10; left: 14px; bottom: 112px; }
+    @media (max-width: 700px) { .iv-back { bottom: 96px; left: 8px; } }
+  </style>
+</head>
+<body>
+  <div class="viewer is-idle" data-viewer>
+    <div class="viewer-loading" aria-hidden="true">Loading 3D scene…</div>
+    <div class="viewer-fallback"><p data-fallback-msg>Interactive 3D isn't available in this browser.</p></div>
+  </div>
+  <a class="btn btn--small btn--pill iv-back" href="index.html#experience">← Back to the site</a>
+  <script type="module">
+    import { createInteriorViewer } from './js/interior/viewer.js';
+    import { showViewerFallback, classifyLoadError } from './js/viewer-fallback.js';
+    const el = document.querySelector('[data-viewer]');
+    createInteriorViewer(el).catch((err) => showViewerFallback(el, classifyLoadError(err), err?.message || err));
+  </script>
+</body>
+</html>

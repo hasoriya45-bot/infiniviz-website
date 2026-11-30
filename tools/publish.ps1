@@ -61,16 +61,13 @@ try {
   # Verify the live files.
   $owner, $name = $slug.Split('/')
   $live = "https://$($owner.ToLower()).github.io/$name/"
-  $urls = @($live, "${live}js/main.js", "${live}js/project-viewer.js", "${live}js/viewer.js", "${live}css/styles.css", "${live}project.html")
-  $regPath = Join-Path $repo 'experiences\registry.json'
-  if (Test-Path $regPath) {
-    $reg = Read-JsonFile $regPath
-    if ($reg.featured) {
-      $m = Read-JsonFile (Join-Path $repo "experiences\$($reg.featured)\manifest.json")
-      $urls += "${live}experiences/registry.json", "${live}experiences/$($reg.featured)/manifest.json", "${live}experiences/$($reg.featured)/$($m.model.file)"
-      $urls += @($m.views | ForEach-Object { "${live}experiences/$($reg.featured)/$($_.panorama)" })
-    }
-  }
+  $urls = @($live, "${live}js/main.js", "${live}css/styles.css", "${live}project.html", "${live}interior.html",
+    "${live}js/interior/viewer.js", "${live}js/interior/scene.js", "${live}js/interior/materials.js",
+    "${live}vendor/r187/three/build/three.module.js", "${live}vendor/r187/three/build/three.core.js",
+    "${live}vendor/r187/three/examples/jsm/libs/basis/basis_transcoder.wasm",
+    "${live}assets/interior/sky/garden_8k.jpg", "${live}assets/interior/sky/garden_4k.jpg",
+    "${live}assets/interior/tex/white_oak_veneer/white_oak_veneer_diff_4k.ktx2",
+    "${live}assets/interior/models/dining_chair_02/dining_chair_02.gltf")
   $bad = foreach ($u in $urls) { try { $null = Invoke-WebRequest "${u}?v=$($sha.Substring(0,7))" -UseBasicParsing -Method Head -TimeoutSec 30 } catch { $u } }
   if ($bad) { Write-Host 'Live check failed for:' -ForegroundColor Red; $bad | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }; exit 1 }
   Write-Host "LIVE: $live  ($($urls.Count) files verified)" -ForegroundColor Green

@@ -1,15 +1,18 @@
 <#
 INFINIVIZ - reproduce Section 04 viewer failures in headless Microsoft Edge.
 
-  .\tools\diagnose-viewer.ps1 [-Url https://hasoriya45-bot.github.io/infiniviz-website/]
+  .\tools\diagnose-viewer.ps1 [-Url https://hasoriya45-bot.github.io/infiniviz-website/] [-LimitSec 300]
 
-Loads the page's self-test (?selftest=1) under three conditions and reports what Section 04 did:
-  normal        - GPU WebGL available, network normal
-  cdn-blocked   - cdn.jsdelivr.net and cdnjs.cloudflare.com unreachable (as when an ISP blocks a CDN)
+Loads the page's self-test (?selftest=1) under four conditions and reports what Section 04 did:
+  normal        - WebGL available (software rendering), network normal
+  cdn-blocked   - cdn.jsdelivr.net and cdnjs.cloudflare.com unreachable (as when an ISP blocks a CDN);
+                  the site vendors every library, so this must behave like "normal"
   no-webgl      - WebGL unavailable (GPU disabled, no software fallback; like "hardware acceleration" off)
+  webgl1-only   - WebGL 2 disabled
 #>
-param([string]$Url = 'https://hasoriya45-bot.github.io/infiniviz-website/')
-$edge = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+param([string]$Url = 'https://hasoriya45-bot.github.io/infiniviz-website/', [int]$LimitSec = 300)
+. (Join-Path $PSScriptRoot 'lib\checks.ps1')
+$edge = Find-Edge
 if (-not $edge) { Write-Host 'Microsoft Edge not found' -ForegroundColor Red; exit 1 }
 $tmp = Join-Path $env:TEMP ("ivz-diag-" + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Force $tmp | Out-Null
@@ -20,21 +23,13 @@ $cases = [ordered]@{
   'webgl1-only' = @('--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-webgl2')
 }
 foreach ($name in $cases.Keys) {
-  $out = Join-Path $tmp "$name.html"
-  $args2 = @('--headless=new', '--hide-scrollbars', "`"--user-data-dir=$tmp\p-$name`"", '--window-size=1440,900', '--virtual-time-budget=60000') + $cases[$name] + @('--dump-dom', "${Url}?selftest=1")
-  $null = Start-Process -FilePath $edge -ArgumentList $args2 -RedirectStandardOutput $out -RedirectStandardError "$out.log" -Wait -PassThru -WindowStyle Hidden
-  $dom = [IO.File]::ReadAllText($out)
-  $m = [regex]::Match($dom, '<pre id="ivz-selftest"[^>]*>([\s\S]*?)</pre>')
-  $fb = [regex]::Match($dom, 'data-fallback-msg[^>]*>([^<]*)<').Groups[1].Value
-  $cls = [regex]::Match($dom, 'class="(viewer[^"]*)"').Groups[1].Value
-  if ($m.Success) {
-    $r = [Net.WebUtility]::HtmlDecode($m.Groups[1].Value) | ConvertFrom-Json
-    Write-Host ("{0,-12} viewer: {1,-12} class: {2}  render: {3}" -f $name, $r.viewer.status, $cls, $r.viewer.renderPath)
-    if ($cls -match 'is-fallback') { Write-Host "             fallback text: $fb" -ForegroundColor Yellow }
-    if ($r.viewer.reason) { Write-Host "             reason: $($r.viewer.reason)" -ForegroundColor Yellow }
-    @($r.errors) | Select-Object -First 3 | ForEach-Object { Write-Host "             js: $_" -ForegroundColor DarkYellow }
-  } else {
-    Write-Host ("{0,-12} page did not finish its self-test (scripts probably failed to load). class: {1}" -f $name, $cls) -ForegroundColor Red
-  }
+  $prof = Join-Path $tmp "p-$name"
+  $browserArgs = @('--headless=new', '--hide-scrollbars', '--mute-audio', "`"--user-data-dir=$prof`"") + $cases[$name]
+  $text = Get-SelftestResult -Edge $edge -BrowserArgs $browserArgs -W 1440 -H 900 -Url "${Url}?selftest=1" -ProfileDir $prof -LimitSec $LimitSec
+  if (-not $text) { Write-Host ("{0,-12} page did not finish its self-test within {1} s (scripts probably failed to load)" -f $name, $LimitSec) -ForegroundColor Red; continue }
+  $r = $text | ConvertFrom-Json
+  Write-Host ("{0,-12} viewer: {1,-10} ({2})  viewpoints rendered: {3}/{4}" -f $name, $r.viewer.status, $r.viewer.kind, $r.viewer.panoramasLoaded, $r.viewer.views)
+  if ($r.viewer.reason) { Write-Host "             fallback reason: $($r.viewer.reason) $($r.viewer.detail)" -ForegroundColor Yellow }
+  @($r.errors) | Select-Object -First 3 | ForEach-Object { Write-Host "             js: $_" -ForegroundColor DarkYellow }
 }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

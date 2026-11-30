@@ -30,37 +30,32 @@
 
   <header class="site-header is-solid" data-header>
     <div class="container header-inner">
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><span class="menu-lines" aria-hidden="true"><i></i><i></i></span><span class="menu-label">Menu</span></button>
       <a class="brand" href="index.html" aria-label="INFINIVIZ — home">
         <img src="assets/infiniviz-mark-transparent.png" alt="" width="34" height="34">
         <span class="brand-name">INFINI<span>V</span>IZ</span>
       </a>
-      <nav class="nav" aria-label="Primary">
-        <ul class="nav-list">
-          <li><a href="index.html#about">Studio</a></li>
-          <li><a href="index.html#services">Services</a></li>
-          <li><a href="index.html#work" class="is-active">Work</a></li>
-          <li><a href="index.html#experience">3D</a></li>
-          <li><a href="index.html#process">Process</a></li>
-          <li><a href="index.html#contact">Contact</a></li>
-        </ul>
-      </nav>
       <div class="header-actions">
-        <a class="btn btn--small header-cta" href="index.html#contact">Start a project <span class="arrow" aria-hidden="true">→</span></a>
-        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><span></span><span></span></button>
+        <a class="btn btn--small btn--pill header-cta" href="index.html#contact">Start a project <span class="arrow" aria-hidden="true">→</span></a>
       </div>
     </div>
   </header>
 
   <div class="mobile-menu" id="mobile-menu" aria-label="Menu">
-    <ul>
-      <li><a href="index.html#about">Studio <small>01</small></a></li>
-      <li><a href="index.html#services">Services <small>02</small></a></li>
-      <li><a href="index.html#work">Work <small>03</small></a></li>
-      <li><a href="index.html#experience">3D Experience <small>04</small></a></li>
-      <li><a href="index.html#process">Process <small>05</small></a></li>
-      <li><a href="index.html#contact">Contact <small>06</small></a></li>
-    </ul>
-    <div class="mobile-menu-foot" data-menu-foot></div>
+    <div class="container menu-inner">
+      <nav aria-label="Primary">
+        <ul class="menu-list">
+          <li><a href="index.html#about" data-menu-img="assets/img/residential-townhouses-800.jpg"><small>01</small>Studio</a></li>
+          <li><a href="index.html#work" data-menu-img="assets/img/exterior-800.jpg" aria-current="page"><small>02</small>Work</a></li>
+          <li><a href="index.html#experience" data-menu-img="assets/img/interior-lounge-800.jpg"><small>03</small>3D Experience</a></li>
+          <li><a href="index.html#process" data-menu-img="assets/img/interior-kitchen-800.jpg"><small>04</small>Process</a></li>
+          <li><a href="index.html#services" data-menu-img="assets/img/residential-forest-house-800.jpg"><small>05</small>Services</a></li>
+          <li><a href="index.html#contact" data-menu-img="assets/img/apartment-exterior-800.jpg"><small>06</small>Contact</a></li>
+        </ul>
+      </nav>
+      <figure class="menu-preview lv-mask" aria-hidden="true" data-menu-preview><img src="assets/img/exterior-800.jpg" alt="" width="800" height="476" loading="lazy" decoding="async"></figure>
+    </div>
+    <div class="container"><div class="mobile-menu-foot" data-menu-foot></div></div>
   </div>
 
   <main id="main">

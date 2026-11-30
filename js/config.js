@@ -27,8 +27,4 @@ export const CONFIG = {
     Behance: '',
     YouTube: '',
   },
-
-  // Optional: your own .glb model for the 3D viewer, e.g. 'assets/models/villa.glb'.
-  // Leave empty to use the built-in concept model.
-  modelUrl: '',
 };

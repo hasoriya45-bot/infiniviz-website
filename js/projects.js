@@ -139,6 +139,17 @@ export const PROJECTS = [
   },
 ];
 
+/**
+ * Featured frames at the top of the Work chapter (full-screen, louvre transitions).
+ * `focus` is the CSS object-position used when the image is cropped to the screen.
+ */
+export const FEATURED = [
+  { slug: 'framed-by-light', focus: '50% 55%' },
+  { slug: 'at-home-among-the-trees', focus: '50% 60%' },
+  { slug: 'modern-residence', focus: '50% 58%' },
+  { slug: 'gather-in-style', focus: '50% 62%' },
+];
+
 /** Interactive 3D experiences already published by InfiniViz (external links). */
 export const EXPERIENCES = [
   {

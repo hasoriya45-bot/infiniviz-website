@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { PROJECTS, CATEGORIES, EXPERIENCES, imgSrc, imgSrcset } from './projects.js';
+import { PROJECTS, CATEGORIES, EXPERIENCES, FEATURED, findProject, imgSrc, imgSrcset } from './projects.js';
 import { showViewerFallback, classifyLoadError } from './viewer-fallback.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -118,7 +118,27 @@ function initMenu() {
   });
   menu.addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
-  matchMedia('(min-width: 1101px)').addEventListener('change', (e) => e.matches && closeMenu());
+
+  // Desktop: hovering a chapter swaps the preview image with a louvre transition.
+  const preview = $('[data-menu-preview]');
+  const previewImg = preview && $('img', preview);
+  if (preview && previewImg) {
+    let current = previewImg.getAttribute('src');
+    const show = (src) => {
+      if (!src || src === current) return;
+      current = src;
+      const swap = () => { previewImg.src = src; };
+      if (gsap && !reduceMotion) {
+        gsap.timeline()
+          .to(preview, { '--o': 0, duration: 0.28, ease: 'power2.in', onComplete: swap })
+          .to(preview, { '--o': 1, duration: 0.55, ease: 'power3.out' });
+      } else swap();
+    };
+    $$('[data-menu-img]', menu).forEach((a) => {
+      a.addEventListener('mouseenter', () => show(a.dataset.menuImg));
+      a.addEventListener('focus', () => show(a.dataset.menuImg));
+    });
+  }
   const foot = $('[data-menu-foot]');
   if (foot) {
     const parts = [];
@@ -129,32 +149,108 @@ function initMenu() {
   }
 }
 
-/* ---------------- Hero slideshow ---------------- */
-function initHero() {
-  const wrap = $('[data-hero-slides]');
-  if (!wrap) return;
-  const slides = $$('.hero-slide', wrap);
-  const dotsWrap = $('[data-hero-dots]');
-  const caption = $('[data-hero-caption]');
-  const SLIDE_MS = 7000;
-  let i = 0, timer = null;
-  dotsWrap.style.setProperty('--slide-ms', SLIDE_MS + 'ms');
-  dotsWrap.innerHTML = slides.map((s, n) => `<button type="button" aria-label="Show image ${n + 1}: ${escapeHtml(s.dataset.caption)}"${n === 0 ? ' class="is-active" aria-current="true"' : ''}></button>`).join('');
-  const dots = $$('button', dotsWrap);
-  const go = (n) => {
-    slides[i].classList.remove('is-active');
-    dots[i].classList.remove('is-active'); dots[i].removeAttribute('aria-current');
-    i = (n + slides.length) % slides.length;
-    // Restart CSS animations.
-    const img = $('img', slides[i]); img.style.animation = 'none'; void img.offsetWidth; img.style.animation = '';
-    slides[i].classList.add('is-active');
-    void dots[i].offsetWidth; dots[i].classList.add('is-active'); dots[i].setAttribute('aria-current', 'true');
-    if (caption) caption.textContent = slides[i].dataset.caption;
+/* ---------------- Loader ---------------- */
+/**
+ * Full-screen loader (once per session; skipped for reduced motion and automated tests).
+ * The % follows real loading of the hero image and web fonts, with a short minimum time
+ * so it reads as an intro. It then closes its louvres to reveal the hero.
+ * `introDone` resolves when the hero can start animating.
+ */
+let introDone = Promise.resolve();
+function initLoader() {
+  const intro = $('#intro');
+  if (!intro || intro.hidden) return;
+  if (SHOT_MODE || reduceMotion) { intro.hidden = true; return; }
+  intro.classList.add('is-managed');
+  const countEl = $('[data-intro-count]', intro);
+  const heroImg = $('[data-hero-media] img');
+  const tasks = [];
+  if (heroImg && !heroImg.complete) tasks.push(new Promise((r) => { heroImg.addEventListener('load', r, { once: true }); heroImg.addEventListener('error', r, { once: true }); }));
+  if (document.fonts?.ready) tasks.push(document.fonts.ready.catch(() => {}));
+  let loaded = 0;
+  tasks.forEach((t) => t.then(() => { loaded++; }));
+  const MIN_MS = 1300, MAX_MS = 3200, t0 = performance.now();
+  let shown = 0;
+  introDone = new Promise((resolve) => {
+    const finish = () => {
+      countEl.textContent = '100';
+      resolve();
+      if (gsap) {
+        gsap.timeline({ onComplete: () => { intro.hidden = true; } })
+          .to($('.intro-count', intro), { autoAlpha: 0, y: -20, duration: 0.35, ease: 'power2.in' })
+          .fromTo(intro, { '--o': 1 }, { '--o': 0, duration: 0.95, ease: 'power3.inOut' }, 0.15);
+        intro.classList.add('lv-mask');
+      } else {
+        intro.classList.add('is-out');
+        setTimeout(() => { intro.hidden = true; }, 650);
+      }
+    };
+    const tick = (now) => {
+      const elapsed = now - t0;
+      const real = tasks.length ? loaded / tasks.length : 1;
+      const target = elapsed > MAX_MS ? 100 : 100 * Math.min(elapsed / MIN_MS, 0.15 + 0.85 * real);
+      shown += (target - shown) * 0.14;
+      if (target >= 100 && shown > 99.2) return finish();
+      countEl.textContent = String(Math.floor(shown));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/* ---------------- Chapter indicator ---------------- */
+function initChapterIndicator() {
+  const ind = $('[data-chapter-ind]');
+  const chapters = $$('[data-chapter]');
+  if (!ind || !chapters.length) return;
+  const num = $('[data-ci-num]', ind), name = $('[data-ci-name]', ind), bars = $$('[data-ci-bars] i', ind);
+  const total = bars.length;
+  // On phones the marker would sit over text, so it only flashes up when the chapter changes.
+  const phone = matchMedia('(max-width: 700px)');
+  let last = null, hideTimer = 0;
+  const set = (el) => {
+    if (!el || el.id === 'experience') { ind.classList.remove('is-on'); last = el?.dataset.chapter; return; } // keep the 3D viewer's controls clear
+    const n = parseInt(el.dataset.chapter, 10);
+    num.textContent = `${el.dataset.chapter} / ${String(total).padStart(2, '0')}`;
+    name.textContent = el.dataset.chapterName;
+    bars.forEach((b, k) => b.classList.toggle('is-done', k < n));
+    if (phone.matches && last === el.dataset.chapter) return;
+    last = el.dataset.chapter;
+    ind.classList.add('is-on');
+    clearTimeout(hideTimer);
+    if (phone.matches) hideTimer = setTimeout(() => ind.classList.remove('is-on'), 2200);
   };
-  const start = () => { if (reduceMotion) return; clearInterval(timer); timer = setInterval(() => go(i + 1), SLIDE_MS); };
-  dots.forEach((d, n) => d.addEventListener('click', () => { go(n); start(); }));
-  document.addEventListener('visibilitychange', () => (document.hidden ? clearInterval(timer) : start()));
-  start();
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting) set(en.target); });
+  }, { rootMargin: '-50% 0px -50% 0px' });
+  chapters.forEach((c) => io.observe(c));
+  // Hide again over the hero.
+  const hero = $('.hero');
+  if (hero) new IntersectionObserver(([en]) => { if (en.isIntersecting) { ind.classList.remove('is-on'); last = null; } }, { rootMargin: '0px 0px -50% 0px' }).observe(hero);
+}
+
+/* ---------------- Featured frames (Work) ---------------- */
+function initFeatured() {
+  const stage = $('[data-featured-stage]');
+  if (!stage) return;
+  const list = FEATURED.map((f) => ({ ...f, p: findProject(f.slug) })).filter((f) => f.p);
+  const pad = (n) => String(n).padStart(2, '0');
+  stage.insertAdjacentHTML('beforeend', list.map(({ p, focus }, i) => `
+    <article class="featured-frame lv-mask" style="z-index:${i + 1}" data-featured-frame>
+      <img src="${imgSrc(p, 1600)}" srcset="${imgSrcset(p)}" sizes="100vw" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" loading="lazy" decoding="async" style="object-position:${focus || '50% 50%'}">
+      <div class="ff-scrim" aria-hidden="true"></div>
+      <div class="ff-info" data-ff-info>
+        <p class="ff-num">${pad(i + 1)}<small>/ ${pad(list.length)}</small></p>
+        <div>
+          <div class="ff-chips">${p.type.split('·').map((t) => `<span class="chip">${escapeHtml(t.trim())}</span>`).join('')}</div>
+          <h3 class="ff-title">${escapeHtml(p.title)}</h3>
+          <p class="ff-sum">${escapeHtml(p.summary)}</p>
+        </div>
+        <a class="round-btn" href="project.html?p=${encodeURIComponent(p.slug)}" aria-label="View project: ${escapeHtml(p.title)}"><span>View<br>project</span></a>
+      </div>
+    </article>`).join(''));
+  const bar = $('[data-featured-bar]');
+  if (bar) bar.innerHTML = list.map(() => '<li><i></i></li>').join('');
 }
 
 /* ---------------- Projects gallery (home) ---------------- */
@@ -178,24 +274,30 @@ export function layoutClasses(count) {
 
 export function projectCard(p, cls = '', { eager = false } = {}) {
   const sizes = cls === 'is-full' ? '100vw' : cls === 'is-wide' ? '(max-width: 700px) 100vw, 58vw' : cls === 'is-mid' ? '(max-width: 700px) 100vw, 42vw' : '(max-width: 700px) 100vw, (max-width: 900px) 50vw, 33vw';
+  const chips = p.type.split('·').map((t) => `<span class="chip">${escapeHtml(t.trim())}</span>`).join('');
   return `
     <article class="project-card ${cls}">
       <a class="project-link" href="project.html?p=${encodeURIComponent(p.slug)}" aria-label="${escapeHtml(p.title)}: ${escapeHtml(p.type)}">
-        <div class="project-media">
+        <div class="project-media lv-mask" data-card-lv>
           <img src="${imgSrc(p, 800)}" srcset="${imgSrcset(p)}" sizes="${sizes}" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" ${eager ? '' : 'loading="lazy"'} decoding="async">
-          <span class="view" aria-hidden="true">View project <span>→</span></span>
+          <span class="round-btn project-view" aria-hidden="true"><span>View<br>project</span></span>
         </div>
         <div class="project-meta">
-          <div>
-            <span class="project-type">${escapeHtml(p.type)}</span>
-            <h3 class="h3">${escapeHtml(p.title)}</h3>
+          <span class="project-index">${String(PROJECTS.indexOf(p) + 1).padStart(2, '0')}</span>
+          <div class="project-text">
+            <div class="project-chips">${chips}</div>
+            <h3 class="project-title">${escapeHtml(p.title)}</h3>
             <p>${escapeHtml(p.summary)}</p>
           </div>
-          <span class="project-index">${String(PROJECTS.indexOf(p) + 1).padStart(2, '0')}</span>
         </div>
       </a>
     </article>`;
 }
+
+/** Projects currently shown in the Work grid (follows the filter); the gallery opens on this list. */
+let currentList = PROJECTS;
+/** Set by initAnimations: louvre-reveals the cards of a freshly rendered grid. */
+let revealCards = null;
 
 function initProjects() {
   const grid = $('[data-projects]'), filtersEl = $('[data-filters]');
@@ -203,15 +305,18 @@ function initProjects() {
   const count = (id) => (id === 'all' ? PROJECTS.length : PROJECTS.filter((p) => p.categories.includes(id)).length);
   filtersEl.innerHTML = CATEGORIES.map((c, n) =>
     `<button class="filter" type="button" data-filter="${c.id}" aria-pressed="${n === 0}">${escapeHtml(c.label)} <sup>${String(count(c.id)).padStart(2, '0')}</sup></button>`
-  ).join('') + `<span class="filter-count" data-filter-count aria-live="polite"></span>`;
+  ).join('') + `<span class="filter-count" data-filter-count aria-live="polite"></span>`
+    + `<button class="gallery-open" type="button" data-gallery-open aria-haspopup="dialog">Fullscreen gallery <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>`;
   const countEl = $('[data-filter-count]', filtersEl);
 
   const render = (id) => {
     const list = id === 'all' ? PROJECTS : PROJECTS.filter((p) => p.categories.includes(id));
+    currentList = list;
     const classes = layoutClasses(list.length);
     grid.innerHTML = list.map((p, n) => projectCard(p, classes[n], { eager: n < 2 })).join('');
     countEl.textContent = `${String(list.length).padStart(2, '0')} projects`;
     initCursorTargets(grid);
+    revealCards?.(grid);
   };
   render('all');
 
@@ -234,6 +339,82 @@ function initProjects() {
   });
 }
 
+/* ---------------- Fullscreen gallery ---------------- */
+/**
+ * Opens on the projects currently shown in the grid. Each image opens over the last with
+ * louvres. Keyboard: arrows, Esc; touch: swipe. Focus stays inside while open.
+ */
+function initGallery() {
+  const g = $('[data-gallery]');
+  if (!g) return;
+  const stage = $('[data-gallery-stage]', g);
+  const idxEl = $('[data-g-index]', g), totalEl = $('[data-g-total]', g);
+  const titleEl = $('[data-g-title]', g), chipsEl = $('[data-g-chips]', g), linkEl = $('[data-g-link]', g);
+  const pad = (n) => String(n).padStart(2, '0');
+  let list = PROJECTS, i = 0, lastFocus = null;
+
+  const show = (n, dir = 1) => {
+    i = (n + list.length) % list.length;
+    const p = list[i];
+    const fig = document.createElement('figure');
+    fig.className = 'g-slide lv-mask';
+    fig.innerHTML = `<img src="${imgSrc(p, 1600)}" srcset="${imgSrcset(p)}" sizes="100vw" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" decoding="async">`;
+    stage.appendChild(fig);
+    idxEl.textContent = pad(i + 1);
+    totalEl.textContent = pad(list.length);
+    titleEl.textContent = p.title;
+    chipsEl.innerHTML = p.type.split('·').map((t) => `<span class="chip">${escapeHtml(t.trim())}</span>`).join('');
+    linkEl.href = `project.html?p=${encodeURIComponent(p.slug)}`;
+    const old = [...stage.children].slice(0, -1);
+    if (gsap && !reduceMotion) {
+      gsap.fromTo(fig, { '--o': 0 }, { '--o': 1, duration: 0.85, ease: 'power3.inOut', onComplete: () => { fig.classList.add('is-open'); old.forEach((o) => o.remove()); } });
+      gsap.fromTo($('img', fig), { xPercent: 3 * dir, scale: 1.04 }, { xPercent: 0, scale: 1, duration: 1.1, ease: 'power3.out' });
+    } else { fig.classList.add('is-open'); old.forEach((o) => o.remove()); }
+  };
+
+  const open = (start = 0) => {
+    list = currentList.length ? currentList : PROJECTS;
+    lastFocus = document.activeElement;
+    stage.innerHTML = '';
+    g.hidden = false;
+    requestAnimationFrame(() => g.classList.add('is-open'));
+    lenis?.stop();
+    document.body.style.overflow = 'hidden';
+    show(start);
+    $('[data-gallery-close]', g).focus();
+  };
+  const close = () => {
+    g.classList.remove('is-open');
+    setTimeout(() => { g.hidden = true; stage.innerHTML = ''; }, reduceMotion ? 0 : 450);
+    lenis?.start();
+    document.body.style.overflow = '';
+    lastFocus?.focus?.();
+  };
+
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-gallery-open]')) open(0); });
+  $('[data-gallery-close]', g).addEventListener('click', close);
+  $('[data-gallery-prev]', g).addEventListener('click', () => show(i - 1, -1));
+  $('[data-gallery-next]', g).addEventListener('click', () => show(i + 1, 1));
+  g.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowRight') show(i + 1, 1);
+    else if (e.key === 'ArrowLeft') show(i - 1, -1);
+    else if (e.key === 'Tab') {
+      const f = $$('button, a[href]', g).filter((el) => el.offsetParent !== null);
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  let x0 = null;
+  stage.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+  stage.addEventListener('pointerup', (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+  });
+}
+
 /* ---------------- Published 3D experiences ---------------- */
 function initExperiences() {
   const el = $('[data-experiences]');
@@ -241,10 +422,10 @@ function initExperiences() {
   el.innerHTML = EXPERIENCES.map((x, n) => `
     <article class="experience-row" data-reveal>
       <span class="num">${String(n + 1).padStart(2, '0')}</span>
-      <div><span class="project-type">${escapeHtml(x.type)}</span><h4 class="h3">${escapeHtml(x.title)}</h4></div>
+      <div><span class="chip">${escapeHtml(x.type)}</span><h4 class="experience-title">${escapeHtml(x.title)}</h4></div>
       <p>${escapeHtml(x.text)}</p>
       <div class="experience-actions">
-        <a class="btn btn--small" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Open 3D view <span aria-hidden="true">↗</span></a>
+        <a class="btn btn--small btn--pill" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Open 3D view <span aria-hidden="true">↗</span></a>
         ${x.source ? `<a class="link-arrow" href="${escapeHtml(x.source)}" target="_blank" rel="noopener noreferrer">GitHub project ↗</a>` : ''}
       </div>
     </article>`).join('');
@@ -252,46 +433,19 @@ function initExperiences() {
 
 /* ---------------- 3D viewer (lazy) ---------------- */
 /**
- * Section 04 shows the project marked "featured" in experiences/registry.json
- * (written by tools/sync-assets.ps1 from a real Blender export). Without one, it
- * falls back to the built-in concept villa so the section never breaks.
+ * Section 04: the InfiniViz Residence, a photoreal interior built in code with Three.js
+ * (js/interior/). Loaded only when the section approaches the screen.
  */
-async function featuredManifest() {
-  try {
-    const r = await fetch('experiences/registry.json', { cache: 'no-cache' });
-    if (!r.ok) return null;
-    const reg = await r.json();
-    const p = (reg.projects || []).find((x) => x.id === reg.featured);
-    if (!p) return null;
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    if (p.test_fixture && !local) return null; // test fixtures never show on the live site
-    return p.manifest;
-  } catch { return null; }
-}
-
 let startViewer = () => Promise.resolve();
 function initViewerLazy() {
   const el = $('[data-viewer]');
   if (!el) return;
   let started = null;
-  const loadVilla = () => import('./viewer.js').then((m) => m.initViewer(el));
   startViewer = () => {
     if (started) return started;
-    started = (async () => {
-      const manifest = await featuredManifest();
-      if (manifest) {
-        try { return await (await import('./project-viewer.js')).initProjectViewer(el, manifest); }
-        catch (err) {
-          console.warn('[INFINIVIZ] Project viewer could not load:', err);
-          if (!el.classList.contains('is-project')) return loadVilla();
-          showViewerFallback(el, classifyLoadError(err), err?.message || err);
-          return null;
-        }
-      }
-      return loadVilla();
-    })().catch((err) => {
-      showViewerFallback(el, classifyLoadError(err), err?.message || err);
-    });
+    started = import('./interior/viewer.js')
+      .then((m) => m.createInteriorViewer(el))
+      .catch((err) => { showViewerFallback(el, classifyLoadError(err), err?.message || err); return null; });
     return started;
   };
   const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { startViewer(); io.disconnect(); } }, { rootMargin: '600px 0px' });
@@ -325,12 +479,13 @@ async function runSelftest() {
 
     const el = $('[data-viewer]');
     await startViewer();
-    for (let i = 0; i < 300 && !(el.dataset.status === 'ready' || el.dataset.status === 'error' || el.classList.contains('is-ready')); i++) await wait(100);
+    // up to 3 minutes: the headless test browser renders on the CPU (SwiftShader)
+    for (let i = 0; i < 1800 && !(el.dataset.status === 'ready' || el.dataset.status === 'error' || el.classList.contains('is-ready')); i++) await wait(100);
     const api = el.__ivz;
     if (api) {
-      res.viewer = { kind: 'project', ...api.status };
+      res.viewer = { kind: 'interior', ...api.status };
       if (api.status.status !== 'ready') fail(`3D viewer status: ${api.status.status} ${el.dataset.detail || ''}`);
-      if (!(await api.loadAllPanoramas())) fail(`only ${api.status.panoramasLoaded} panoramas loaded`);
+      if (!(await api.loadAllPanoramas())) fail(`only ${api.status.panoramasLoaded} of ${api.status.views} viewpoints rendered`);
       res.viewer.panoramasLoaded = api.status.panoramasLoaded;
       res.viewer.modes = await api.testModes();
       Object.entries(res.viewer.modes).forEach(([m, ok]) => { if (!ok) fail(`mode ${m} failed`); });
@@ -338,8 +493,8 @@ async function runSelftest() {
       res.viewer.collision.problems.forEach((p) => fail(`collision: ${p}`));
       res.viewer.model = api.status.model;
     } else {
-      res.viewer = { kind: 'concept-villa', status: el.classList.contains('is-ready') ? 'ready' : (el.classList.contains('is-fallback') ? 'fallback' : 'not ready'), views: 0, panoramasLoaded: 0, reason: el.dataset.reason, detail: el.dataset.detail, renderPath: el.dataset.renderPath };
-      if (res.viewer.status !== 'ready') fail(`concept villa viewer: ${res.viewer.status}`);
+      res.viewer = { kind: 'none', status: el.classList.contains('is-fallback') ? 'fallback' : 'not ready', views: 0, panoramasLoaded: 0, reason: el.dataset.reason, detail: el.dataset.detail };
+      fail(`3D interior did not start: ${res.viewer.status} ${el.dataset.reason || ''} ${el.dataset.detail || ''}`);
     }
   } catch (e) { fail(`self-test crashed: ${e.message || e}`); }
   selftestErrors.forEach((e) => fail(e));
@@ -494,19 +649,115 @@ function initCursor() {
 }
 
 /* ---------------- Animations ---------------- */
+/** Wraps each word of an element in <span class="w">, keeping inline markup such as <em>. */
+function splitWords(el) {
+  const out = [];
+  const walk = (node) => {
+    [...node.childNodes].forEach((n) => {
+      if (n.nodeType === Node.TEXT_NODE) {
+        const frag = document.createDocumentFragment();
+        n.textContent.split(/(\s+)/).forEach((part) => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); return; }
+          const s = document.createElement('span');
+          s.className = 'w'; s.textContent = part;
+          frag.appendChild(s); out.push(s);
+        });
+        n.replaceWith(frag);
+      } else if (n.nodeType === Node.ELEMENT_NODE) walk(n);
+    });
+  };
+  walk(el);
+  return out;
+}
+
 function initAnimations() {
   if (!canAnimate) { root.classList.add('anim-off'); return; }
   root.classList.add('anim-on');
   gsap.registerPlugin(ScrollTrigger);
-  const introDelay = $('#intro') && !$('#intro').hidden ? 1.55 : 0.15;
 
-  // Hero
+  // Hero: louvres open on the render, the wordmark's fins open, the title rises.
   if ($('.hero-title')) {
-    const tl = gsap.timeline({ delay: introDelay });
-    tl.fromTo('.hero-title .line > span', { y: 0, yPercent: 105 }, { y: 0, yPercent: 0, duration: 1.5, ease: 'expo.out', stagger: 0.12 })
-      .fromTo('[data-hero-fade]', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 1.2, ease: 'power3.out', stagger: 0.1 }, '-=1.1');
-    gsap.to('.hero-content', { yPercent: -12, autoAlpha: 0.2, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
-    gsap.to('.hero-media', { yPercent: 18, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+    const heroLv = $('[data-hero-lv]');
+    const tl = gsap.timeline({ paused: true });
+    if (heroLv) {
+      tl.fromTo(heroLv, { '--o': 0 }, { '--o': 1, duration: 1.5, ease: 'power3.inOut', onComplete: () => heroLv.classList.add('is-open') }, 0)
+        .fromTo($('img', heroLv), { scale: 1.16 }, { scale: 1, duration: 2.6, ease: 'power3.out' }, 0);
+    }
+    tl.fromTo('.hero-word', { '--o': 0, y: 30 }, { '--o': 1, y: 0, duration: 1.4, ease: 'power3.out' }, 0.35)
+      .fromTo('.hero-title .line > span', { y: 0, yPercent: 105 }, { y: 0, yPercent: 0, duration: 1.4, ease: 'expo.out', stagger: 0.1 }, 0.6)
+      .fromTo('[data-hero-fade]', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 1.1, ease: 'power3.out', stagger: 0.08 }, 0.8);
+    introDone.then(() => tl.play());
+    gsap.to('.hero-content', { yPercent: -10, autoAlpha: 0.15, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+    gsap.to('[data-hero-media]', { yPercent: 16, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+  }
+
+  // Prologue: the statement fills in word by word as it scrolls through the screen.
+  $$('[data-word-fill]').forEach((el) => {
+    const words = splitWords(el);
+    gsap.fromTo(words, { opacity: 0.16 }, { opacity: 1, ease: 'none', stagger: 0.1, scrollTrigger: { trigger: el, start: 'top 80%', end: 'bottom 40%', scrub: 0.6 } });
+  });
+
+  // Work grid cards: louvres open as each card enters (re-run whenever the filter re-renders the grid).
+  let cardTweens = [];
+  revealCards = (scope) => {
+    cardTweens.forEach((t) => { t.scrollTrigger?.kill(); t.kill(); });
+    cardTweens = $$('[data-card-lv]', scope).map((el) => gsap.fromTo(el, { '--o': 0 }, {
+      '--o': 1, duration: 1.2, ease: 'power3.inOut',
+      scrollTrigger: { trigger: el, start: 'top 88%', once: true },
+      onComplete: () => el.classList.add('is-open'),
+    }));
+  };
+  const grid = $('[data-projects]');
+  if (grid) revealCards(grid);
+
+  // Louvre reveals on scroll (images outside the hero and featured frames).
+  $$('[data-louvre]').forEach((el) => {
+    gsap.fromTo(el, { '--o': 0 }, {
+      '--o': 1, duration: 1.5, ease: 'power3.inOut',
+      scrollTrigger: { trigger: el, start: 'top 82%', once: true },
+      onComplete: () => el.classList.add('is-open'),
+    });
+  });
+
+  // Featured frames: pinned louvre sequence on wide screens, one reveal per frame elsewhere.
+  const featured = $('[data-featured]');
+  const frames = $$('[data-featured-frame]');
+  if (featured && frames.length) {
+    const mm = gsap.matchMedia();
+    mm.add('(min-width: 1024px)', () => {
+      featured.classList.add('is-pinned');
+      const bars = $$('[data-featured-bar] i');
+      const info = frames.map((f) => $('[data-ff-info]', f));
+      const tl = gsap.timeline({
+        defaults: { ease: 'none' },
+        scrollTrigger: {
+          trigger: '[data-featured-stage]', start: 'top top', end: () => '+=' + innerHeight * (frames.length - 0.4),
+          pin: true, scrub: 0.7, anticipatePin: 1, invalidateOnRefresh: true,
+          onUpdate: (st) => {
+            const p = st.progress * (frames.length - 1);
+            bars.forEach((b, k) => gsap.set(b, { scaleX: k === 0 ? 1 : Math.min(1, Math.max(0, p - (k - 1))) }));
+          },
+        },
+      });
+      frames.forEach((f, k) => {
+        if (k === 0) return;
+        // Each frame gets one screen of scroll: louvres open in the first 60%, then the frame holds.
+        const at = k - 1;
+        tl.fromTo(f, { '--o': 0 }, { '--o': 1, duration: 0.6, ease: 'power1.inOut' }, at)
+          .fromTo($('img', f), { scale: 1.14 }, { scale: 1, duration: 0.9, ease: 'power1.out' }, at)
+          .to(info[k - 1], { autoAlpha: 0, y: -24, duration: 0.25 }, at)
+          .fromTo(info[k], { autoAlpha: 0, y: 32 }, { autoAlpha: 1, y: 0, duration: 0.35 }, at + 0.42)
+          .to({}, { duration: 0.4 }, at + 0.6);
+      });
+      return () => featured.classList.remove('is-pinned');
+    });
+    mm.add('(max-width: 1023.98px)', () => {
+      frames.forEach((f) => {
+        gsap.fromTo(f, { '--o': 0 }, { '--o': 1, duration: 1.3, ease: 'power3.inOut', scrollTrigger: { trigger: f, start: 'top 85%', once: true } });
+        gsap.fromTo($('img', f), { scale: 1.12 }, { scale: 1, duration: 2, ease: 'power3.out', scrollTrigger: { trigger: f, start: 'top 85%', once: true } });
+      });
+    });
   }
 
   // Generic reveals (batched for natural stagger within a row).
@@ -537,8 +788,11 @@ function boot() {
   initMenu();
   initFooter();
   if (page === 'home') {
-    initHero();
+    initLoader();
+    initChapterIndicator();
+    initFeatured();
     initProjects();
+    initGallery();
     initExperiences();
     initChannels();
     initForm();

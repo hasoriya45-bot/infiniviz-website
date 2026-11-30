@@ -1,87 +1,82 @@
-# Shared validation helpers for the INFINIVIZ pipeline (dot-source this file).
-Add-Type -AssemblyName System.Drawing
+# Shared helpers for the INFINIVIZ tools (dot-source this file).
 
 function Read-JsonFile([string]$Path) {
   $txt = [IO.File]::ReadAllText($Path).TrimStart([char]0xFEFF)
   return $txt | ConvertFrom-Json
 }
 
-function Test-Glb([string]$Path) {
-  # Returns @{ ok; problems; bytes; triangles; materials }
-  $r = @{ ok = $false; problems = @(); bytes = 0; triangles = 0; materials = @() }
-  if (-not (Test-Path -LiteralPath $Path)) { $r.problems += "missing: $Path"; return $r }
-  $bytes = [IO.File]::ReadAllBytes($Path)
-  $r.bytes = $bytes.Length
-  if ($bytes.Length -lt 20) { $r.problems += 'file too small'; return $r }
-  $magic = [Text.Encoding]::ASCII.GetString($bytes, 0, 4)
-  $version = [BitConverter]::ToUInt32($bytes, 4)
-  $length = [BitConverter]::ToUInt32($bytes, 8)
-  $chunkLen = [BitConverter]::ToUInt32($bytes, 12)
-  $chunkType = [Text.Encoding]::ASCII.GetString($bytes, 16, 4)
-  if ($magic -ne 'glTF') { $r.problems += "bad magic '$magic'" }
-  if ($version -ne 2) { $r.problems += "version $version (expected 2)" }
-  if ($length -ne $bytes.Length) { $r.problems += "declared length $length != size $($bytes.Length)" }
-  if ($chunkType -ne 'JSON') { $r.problems += 'first chunk is not JSON'; return $r }
-  try {
-    $gltf = [Text.Encoding]::UTF8.GetString($bytes, 20, $chunkLen) | ConvertFrom-Json
-    foreach ($m in @($gltf.meshes)) { foreach ($p in @($m.primitives)) { if ($null -ne $p.indices) { $r.triangles += [int]($gltf.accessors[$p.indices].count / 3) } } }
-    $r.materials = @($gltf.materials | ForEach-Object { $_.name })
-    if (-not @($gltf.meshes).Count) { $r.problems += 'GLB has no meshes' }
-  } catch { $r.problems += "JSON chunk unreadable: $($_.Exception.Message)" }
-  $r.ok = ($r.problems.Count -eq 0)
-  return $r
+function Find-Edge {
+  return @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
-function Get-ImageSize([string]$Path) {
-  $img = [System.Drawing.Image]::FromFile($Path)
-  try { return @($img.Width, $img.Height) } finally { $img.Dispose() }
-}
-
-function Test-ProjectAssets {
-  # Validates an export folder or a published experiences/<id> folder against its manifest.
-  param([string]$Dir, [switch]$AllowFixture, [int]$MinPanoWidth = 4096, [double]$MaxFileMB = 95)
-  $problems = New-Object System.Collections.Generic.List[string]
-  $manifestPath = Join-Path $Dir 'manifest.json'
-  if (-not (Test-Path -LiteralPath $manifestPath)) { $problems.Add("manifest.json missing in $Dir"); return @{ ok = $false; problems = $problems } }
-  try { $m = Read-JsonFile $manifestPath } catch { $problems.Add("manifest.json is not valid JSON: $($_.Exception.Message)"); return @{ ok = $false; problems = $problems } }
-  if ($m.test_fixture -and -not $AllowFixture) { $problems.Add("project '$($m.id)' is a TEST FIXTURE and must never be published") }
-  if (-not $m.model -or -not $m.model.file) { $problems.Add('manifest has no model') }
-  else {
-    $g = Test-Glb (Join-Path $Dir $m.model.file)
-    foreach ($p in $g.problems) { $problems.Add("GLB: $p") }
+# ---------------------------------------------------------------------------------------------
+# Headless Edge, driven through its DevTools protocol (CDP) in real time.
+# The site's self-test (?selftest=1) writes its result into <pre id="ivz-selftest">; this polls for it.
+# (--dump-dom with a virtual-time budget can't be used: virtual time only waits for network requests,
+# not for the Web Workers that transcode the KTX2 textures, so the page was dumped too early.)
+# ---------------------------------------------------------------------------------------------
+$script:cdpId = 0
+function Invoke-Cdp($Sock, [string]$Method, $Params = @{}) {
+  $script:cdpId++
+  $id = $script:cdpId
+  $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 8))
+  $null = $Sock.SendAsync([ArraySegment[byte]]::new($bytes), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait(30000)
+  $buf = New-Object byte[] 65536
+  while ($true) {
+    $ms = New-Object IO.MemoryStream
+    do {
+      $t = $Sock.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None)
+      if (-not $t.Wait(90000)) { throw "Edge DevTools did not answer $Method" }
+      $ms.Write($buf, 0, $t.Result.Count)
+    } while (-not $t.Result.EndOfMessage)
+    $msg = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
+    if ($msg.id -eq $id) { return $msg }   # skip events
   }
-  $views = @($m.views)
-  if ($views.Count -lt 1) { $problems.Add('manifest has no views') }
-  $dirs = @('') + @($m.lighting | Where-Object { $_.panoramas_dir } | ForEach-Object { $_.panoramas_dir })
-  foreach ($v in $views) {
-    foreach ($ld in $dirs) {
-      $pano = if ($ld) { $v.panorama -replace '^panoramas/', "panoramas/$ld/" } else { $v.panorama }
-      $mob = if ($ld) { $v.panorama_mobile -replace '^panoramas/', "panoramas/$ld/" } else { $v.panorama_mobile }
-      foreach ($pair in @(@($pano, $MinPanoWidth), @($mob, [int]($MinPanoWidth / 2)))) {
-        $p = Join-Path $Dir $pair[0]
-        if (-not (Test-Path -LiteralPath $p)) { $problems.Add("missing panorama: $($pair[0])"); continue }
-        try {
-          $s = Get-ImageSize $p
-          if ($s[0] -ne 2 * $s[1]) { $problems.Add("$($pair[0]) is $($s[0])x$($s[1]); equirectangular must be 2:1") }
-          if ($s[0] -lt $pair[1]) { $problems.Add("$($pair[0]) is $($s[0]) px wide; expected at least $($pair[1])") }
-        } catch { $problems.Add("$($pair[0]) is not a readable image") }
+}
+
+<#
+Opens $Url in headless Edge ($BrowserArgs: flags such as --use-angle=swiftshader and a unique
+--user-data-dir) and returns the self-test JSON text, or $null if none appeared within $LimitSec.
+#>
+function Get-SelftestResult([string]$Edge, [string[]]$BrowserArgs, [int]$W, [int]$H, [string]$Url, [string]$ProfileDir, [int]$LimitSec = 480, [string]$ShotPath = '') {
+  $devPort = Get-Random -Minimum 9300 -Maximum 9800
+  $proc = Start-Process -FilePath $Edge -ArgumentList ($BrowserArgs + @("--window-size=$W,$H", "--remote-debugging-port=$devPort", 'about:blank')) -PassThru -WindowStyle Hidden
+  $sock = $null
+  try {
+    $ws = $null
+    for ($i = 0; $i -lt 60 -and -not $ws; $i++) {
+      # (parentheses: PowerShell 5.1 passes a JSON array down the pipeline as one object otherwise)
+      try { $ws = ((Invoke-RestMethod "http://127.0.0.1:$devPort/json/list" -TimeoutSec 2) | Where-Object { $_.type -eq 'page' } | Select-Object -First 1).webSocketDebuggerUrl } catch { }
+      if (-not $ws) { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $ws) { throw 'could not reach headless Edge (DevTools)' }
+    $sock = New-Object Net.WebSockets.ClientWebSocket
+    $null = $sock.ConnectAsync([Uri]$ws, [Threading.CancellationToken]::None).Wait(15000)
+    $null = Invoke-Cdp $sock 'Page.navigate' @{ url = $Url }
+    $deadline = (Get-Date).AddSeconds($LimitSec)
+    while ((Get-Date) -lt $deadline) {
+      Start-Sleep -Seconds 2
+      $r = Invoke-Cdp $sock 'Runtime.evaluate' @{ expression = "(document.getElementById('ivz-selftest') || {}).textContent || ''"; returnByValue = $true }
+      if ($r.result.result.value) {
+        if ($ShotPath) {
+          # Screenshot of Section 04 with the interior rendered (inside the phone test frame if there is one)
+          $js = "(function () { var f = document.getElementById('f'); var d = (f && f.contentDocument) || document; var v = d.querySelector('[data-viewer]'); if (v) v.scrollIntoView({ block: 'center' }); return !!v; })()"
+          $null = Invoke-Cdp $sock 'Runtime.evaluate' @{ expression = $js; returnByValue = $true }
+          Start-Sleep -Seconds 8   # software rendering: give the render loop a few frames
+          $shot = Invoke-Cdp $sock 'Page.captureScreenshot' @{ format = 'jpeg'; quality = 85 }
+          if ($shot.result.data) { [IO.File]::WriteAllBytes($ShotPath, [Convert]::FromBase64String($shot.result.data)) }
+        }
+        return [string]$r.result.result.value
       }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $Dir $v.thumbnail))) { $problems.Add("missing thumbnail: $($v.thumbnail)") }
-    if (@($v.position).Count -ne 3) { $problems.Add("view $($v.id) has no camera position") }
-  }
-  if ($m.web_lighting) {
-    foreach ($p in $m.web_lighting.PSObject.Properties) {
-      if ($p.Value.env -and -not (Test-Path -LiteralPath (Join-Path $Dir $p.Value.env))) { $problems.Add("missing lighting environment: $($p.Value.env)") }
+    return $null
+  } finally {
+    if ($sock) { $sock.Dispose() }
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    if ($ProfileDir) {
+      Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" | Where-Object { $_.CommandLine -like "*$ProfileDir*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
   }
-  foreach ($opt in @($m.materials)) {
-    foreach ($c in @($opt.choices)) {
-      if ($c.thumbnail -and -not (Test-Path -LiteralPath (Join-Path $Dir $c.thumbnail))) { $problems.Add("missing material thumbnail: $($c.thumbnail)") }
-    }
-  }
-  Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $_.Length -gt $MaxFileMB * 1MB } | ForEach-Object {
-    $problems.Add(("{0} is {1:N1} MB (limit {2} MB; GitHub rejects files over 100 MB)" -f $_.Name, ($_.Length / 1MB), $MaxFileMB))
-  }
-  return @{ ok = ($problems.Count -eq 0); problems = $problems; manifest = $m }
 }

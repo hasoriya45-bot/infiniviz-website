@@ -15,13 +15,15 @@ Then open http://localhost:8080/infiniviz-website/
 ## Structure
 | Path | What it is |
 | --- | --- |
-| `index.html` | Home: hero, about, services, projects, 3D viewer, process, contact, location |
+| `index.html` | Home: hero, prologue, work, 3D interior (Section 04), process, services, contact, location |
+| `interior.html` | The Section 04 interior full screen |
 | `project.html?p=<slug>` | Project detail page (rendered from `js/projects.js`) |
 | `css/styles.css` | Design system and all styles |
-| `js/config.js` | **Contact details, WhatsApp, socials, form endpoint, optional 3D model** |
+| `js/config.js` | **Contact details, WhatsApp, socials, form endpoint** |
 | `js/projects.js` | **Project list**: add or edit work here |
 | `js/main.js` | Navigation, smooth scroll, animations, gallery, form |
-| `js/villa.js`, `js/viewer.js` | Three.js concept villa and interactive viewer |
+| `js/interior/` | Section 04: the InfiniViz Residence, a photoreal interior built in code with Three.js r187 (see `tools/README.md`) |
+| `assets/interior/` | Its KTX2 textures, glTF models and garden backplate |
 | `js/point-field.js` | Gold point-field background (from the original site) |
 | `assets/img/` | Optimised JPEGs (800 px and full size) used by the site |
 | `assets/*.png` | Original renders and logos (kept unchanged) |
@@ -31,9 +33,5 @@ Then open http://localhost:8080/infiniviz-website/
 2. Add an entry to `PROJECTS` in `js/projects.js` (copy an existing one).
 3. Add its URL to `sitemap.xml`.
 
-## Using your own 3D model in the viewer
-Put a `.glb` file in `assets/models/` and set `modelUrl` in `js/config.js`.
-Keep it under about 15 MB (use Draco or Meshopt compression) for fast loading.
-
-## Libraries (CDN, pinned versions)
-Three.js 0.160.0 · GSAP 3.12.5 + ScrollTrigger · Lenis 1.1.13 · Google Fonts (Cormorant Garamond, Manrope)
+## Libraries (all in `vendor/`, no CDN at runtime)
+Three.js r187 · three-mesh-bvh 0.10.0 · three-gpu-pathtracer 0.0.28 · GSAP 3.12.5 + ScrollTrigger · Lenis 1.1.13 · Google Fonts (Cormorant Garamond, Manrope)
