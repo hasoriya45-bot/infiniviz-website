@@ -602,12 +602,32 @@ export async function createInteriorViewer(root, { title = 'InfiniViz Residence'
   new IntersectionObserver(([en]) => { visible = en.isIntersecting; if (visible) requestRender(); }).observe(root);
   resize();
 
+  // The browser can drop the WebGL context under GPU memory pressure (phones, integrated graphics, a
+  // backgrounded tab), which leaves a blank canvas. Say so while it is gone; when three.js gets it back,
+  // re-bake the light probe (render-target contents do not survive), drop the path tracer and draw again.
+  let contextLost = false;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    showViewerFallback(root, 'lost');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    root.classList.remove('is-fallback');
+    delete root.dataset.reason;
+    if (!root.classList.contains('is-ready')) return; // still loading: the start sequence bakes and draws
+    setStatus('ready');
+    if (pt) { try { pt.dispose(); } catch { /* went with the old context */ } pt = null; ptBuilding = null; }
+    if (state.photo) setPhoto(false); else bakeProbe();
+    requestRender();
+  });
+
   let last = performance.now();
   const fwd = new THREE.Vector3(), side = new THREE.Vector3();
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!visible && !document.fullscreenElement) return;
+    if (contextLost || (!visible && !document.fullscreenElement)) return;
     if (tween) {
       const k = Math.min(1, (now - tween.t0) / tween.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       camera.position.lerpVectors(tween.from.p, tween.to.p, e);
