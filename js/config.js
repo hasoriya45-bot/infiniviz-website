@@ -17,6 +17,10 @@ export const CONFIG = {
   // form POSTs JSON there. When empty, the form sends the enquiry through WhatsApp.
   formEndpoint: '',
 
+  // Homepage tower study (#tower). Optional GLB/GLTF of your own tower, e.g. 'assets/tower/tower.glb'
+  // (scaled to fit and centred automatically). When empty, a procedural placeholder tower is built in code.
+  tower: { model: '' },
+
   location: 'Nagpur, Maharashtra, India',
   mapQuery: '21.156909,79.100312',
 

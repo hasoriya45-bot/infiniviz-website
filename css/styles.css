@@ -1161,3 +1161,47 @@ a.channel:hover .arrow { transform: translate(4px, -4px); }
 }
 
 .exp-open { margin: 28px 0 0; }
+
+/* ==========================================================================
+   Tower study (js/tower.js): a pinned 3D tower behind scrolling captions
+   ========================================================================== */
+.tower { position: relative; background: var(--night); }
+.tower-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; isolation: isolate; background: var(--night); }
+.tower-poster, .tower-stage canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }
+.tower-poster { object-fit: cover; filter: brightness(.88); transition: opacity 1.2s ease; }
+.tower-stage canvas { opacity: 0; transition: opacity 1.4s ease; }
+.tower.is-ready .tower-stage canvas { opacity: 1; }
+.tower.is-ready .tower-poster { opacity: 0; }
+.tower.is-fallback .tower-stage canvas { opacity: 0; }
+.tower.is-fallback .tower-poster { opacity: 1; }
+.tower-scrim {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(13, 13, 12, .62) 0%, rgba(13, 13, 12, 0) 24%, rgba(13, 13, 12, 0) 72%, rgba(13, 13, 12, .78) 100%),
+    linear-gradient(90deg, rgba(13, 13, 12, .78) 0%, rgba(13, 13, 12, .34) 34%, rgba(13, 13, 12, 0) 58%);
+}
+.tower-loader {
+  position: absolute; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -50%); width: min(260px, 70%); padding: 14px 16px; text-align: center;
+  background: rgba(13, 13, 12, .78); border: 1px solid var(--line); font: 500 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2);
+  opacity: 0; visibility: hidden; transition: opacity .5s, visibility .5s;
+}
+.tower-loader i { display: block; height: 2px; margin-bottom: 10px; background: var(--gold); transform: scaleX(0); transform-origin: left; transition: transform .3s; }
+.tower.is-loading .tower-loader { opacity: 1; visibility: visible; }
+.tower-tag {
+  position: absolute; right: var(--gutter); bottom: 22px; z-index: 2; margin: 0;
+  font: 600 10px/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--muted);
+}
+.tower-captions { position: relative; z-index: 2; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }
+.tower-cap { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding: calc(var(--header-h) + 24px) 0 64px; }
+.tower-cap-inner { max-width: 33rem; pointer-events: auto; }
+.tower-cap .eyebrow { color: var(--ink-2); }
+.tower-title { margin-top: 22px; text-wrap: balance; }
+.tower-title em { color: var(--gold-bright); }
+.tower-cap .lead { margin: 22px 0 0; text-shadow: 0 1px 18px rgba(0, 0, 0, .5); }
+.tower-link { margin-top: 30px; pointer-events: auto; }
+@media (max-width: 700px) {
+  .tower-scrim { background: linear-gradient(180deg, rgba(13, 13, 12, .6) 0%, rgba(13, 13, 12, 0) 22%, rgba(13, 13, 12, .12) 46%, rgba(13, 13, 12, .9) 100%); }
+  .tower-cap { align-items: flex-end; padding-bottom: 72px; }
+  .tower-cap .lead { font-size: 15px; }
+  .tower-tag { left: var(--gutter); right: auto; bottom: 18px; }
+}

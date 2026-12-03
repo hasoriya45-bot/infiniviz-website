@@ -227,6 +227,9 @@ function initChapterIndicator() {
   // Hide again over the hero.
   const hero = $('.hero');
   if (hero) new IntersectionObserver(([en]) => { if (en.isIntersecting) { ind.classList.remove('is-on'); last = null; } }, { rootMargin: '0px 0px -50% 0px' }).observe(hero);
+  // ...and over the tower study, which sits between the hero and chapter 01.
+  const tower = $('[data-tower]');
+  if (tower) new IntersectionObserver(([en]) => { if (en.isIntersecting) { ind.classList.remove('is-on'); last = null; } }, { rootMargin: '-50% 0px -50% 0px' }).observe(tower);
 }
 
 /* ---------------- Featured frames (Work) ---------------- */
@@ -452,6 +455,28 @@ function initViewerLazy() {
   io.observe(el);
 }
 
+/* ---------------- Tower study (lazy) ---------------- */
+/** #tower: a pinned 3D tower behind scrolling captions (js/tower.js). Starts once the page has loaded. */
+function initTower() {
+  const el = $('[data-tower]');
+  if (!el) return;
+  const start = () => import('./tower.js')
+    .then((m) => m.createTower(el, { animate: canAnimate, reduceMotion, finePointer, modelUrl: CONFIG.tower?.model || '' }))
+    .catch((err) => {
+      el.classList.remove('is-loading');
+      el.classList.add('is-fallback');
+      el.dataset.towerStatus = classifyLoadError(err) === 'load' ? 'fallback' : 'error';
+      el.dataset.towerDetail = String(err?.message || err).slice(0, 200);
+      console.warn('[INFINIVIZ] tower', err);
+    });
+  const io = new IntersectionObserver((en) => {
+    if (!en.some((e) => e.isIntersecting)) return;
+    io.disconnect();
+    if (document.readyState === 'complete') start(); else addEventListener('load', start, { once: true });
+  }, { rootMargin: '100% 0px' });
+  io.observe(el);
+}
+
 /* ---------------- Self-test (?selftest=1), used by tools/test-site.ps1 ---------------- */
 const SELFTEST = new URLSearchParams(location.search).has('selftest');
 const selftestErrors = [];
@@ -476,6 +501,12 @@ async function runSelftest() {
     if (!res.checks.whatsapp) fail('WhatsApp link missing');
     if (!res.checks.instagram) fail('Instagram link missing');
     res.checks.bedroomTours = $$('[data-experiences] a[href*="github.io"]').length;
+    const tower = $('[data-tower]');
+    if (tower) {
+      for (let i = 0; i < 600 && !/^(ready|fallback|error)$/.test(tower.dataset.towerStatus || ''); i++) await wait(100);
+      res.checks.tower = `${tower.dataset.towerStatus || 'not started'}${tower.dataset.towerDetail ? ' (' + tower.dataset.towerDetail + ')' : ''}`;
+      if (!/^(ready|fallback)$/.test(tower.dataset.towerStatus || '')) fail(`3D tower: ${res.checks.tower}`);
+    }
 
     const el = $('[data-viewer]');
     await startViewer();
@@ -798,6 +829,7 @@ function boot() {
     initForm();
     initMap();
     initViewerLazy();
+    initTower();
     initPointField();
   }
   initCursor();
