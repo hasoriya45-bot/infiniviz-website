@@ -15,6 +15,7 @@ Run these from the repository folder in PowerShell. This PC blocks `.ps1` script
 | `publish.ps1` | Runs `test-site.ps1`. Without `-Publish` it only shows what would change. With `-Publish`: commit → push → wait for GitHub Pages → check the live files. | Any test fails (nothing is committed) |
 | `diagnose-viewer.ps1` | Reproduces Section 04 start-up problems in headless Edge (normal, CDN blocked, no WebGL, WebGL1 only). | — |
 | `vendor-sync.ps1` | Re-copies GSAP and Lenis into `vendor/` (only when upgrading). | — |
+| `stamp-version.ps1` | Writes a new cache-busting version (`?v=…`) into every page: the stylesheet, `js/main.js`, and an import-map entry for every module in `js/`. GitHub Pages lets browsers reuse files for 10 minutes; without this, a returning visitor could get new HTML with old CSS/JS right after a deploy. `publish.ps1 -Publish` runs it for you; run `.\tools\stamp-version.cmd` yourself if you push another way. | — |
 
 ## Section 04: the InfiniViz Residence (built in code)
 The interior is built entirely in code with Three.js r187 (`js/interior/`). No Blender, no pre-rendered images.

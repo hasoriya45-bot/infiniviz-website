@@ -34,11 +34,17 @@ foreach ($page in 'index.html', 'project.html', '404.html', 'interior.html') {
     if (-not (Test-Path (Join-Path $repo $ref))) { $fail.Add("$page links to missing file: $ref") }
   }
 }
+$jsModules = Get-ChildItem (Join-Path $repo 'js') -Recurse -Filter *.js -File | ForEach-Object { './' + $_.FullName.Substring($repo.Length + 1).Replace('\', '/') }
 foreach ($page in 'index.html', 'project.html', 'interior.html') {
   $html = [IO.File]::ReadAllText((Join-Path $repo $page))
   foreach ($m in [regex]::Matches($html, '(?:<script[^>]+src|"(?:three[^"]*|three-mesh-bvh)")\s*[=:]\s*"(https?://[^"]+)"')) {
     $fail.Add("$page loads a script from a third-party CDN ($($m.Groups[1].Value)); use vendor/ so blocked CDNs cannot break the site")
   }
+  # cache-busting (tools/stamp-version.ps1): one version per page; publish.ps1 re-stamps, so a missing module only warns
+  $versions = @([regex]::Matches($html, '\?v=([0-9A-Za-z._-]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+  if ($versions.Count -gt 1) { $fail.Add("$page mixes cache-busting versions ($($versions -join ', ')); run tools\stamp-version.cmd") }
+  $unversioned = @($jsModules | Where-Object { -not $html.Contains("`"$_`": `"$($_)?v=") })
+  if ($unversioned.Count) { Write-Host "  note: $page import map does not version $($unversioned -join ', ') yet (publish.ps1 stamps it)" -ForegroundColor Yellow }
 }
 Get-ChildItem $repo -Recurse -Filter *.json -File | Where-Object { $_.FullName -notmatch '\\(\.git|tools\\node_modules)\\' } | ForEach-Object {
   try { $null = Read-JsonFile $_.FullName } catch { $fail.Add("invalid JSON: $($_.FullName.Substring($repo.Length + 1))") }

@@ -33,6 +33,8 @@ try {
     if (-not $Publish) { Write-Host "`nDRY RUN - nothing committed. Re-run with -Publish to commit and push." -ForegroundColor Yellow; exit 0 }
 
     if (-not $Message) { $Message = "Update website ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))" }
+    # New cache-busting version, so returning visitors get this deploy's CSS and JavaScript at once.
+    & (Join-Path $PSScriptRoot 'stamp-version.ps1')
     Invoke-Git add -A | Out-Null
     $msgFile = Join-Path $env:TEMP "infiniviz-commit-$PID.txt"
     [IO.File]::WriteAllText($msgFile, ($Message -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
