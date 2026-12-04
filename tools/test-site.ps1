@@ -77,7 +77,8 @@ Write-Host '== Browser checks (headless Edge) ==' -ForegroundColor Cyan
 $edge = Find-Edge
 if (-not $edge) { $fail.Add('Microsoft Edge not found - cannot run browser tests') }
 else {
-  $server = Start-Process powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'serve.ps1'), '-Port', $Port) -WindowStyle Hidden -PassThru
+  # quoted: Start-Process joins arguments with spaces, so a folder path with spaces would otherwise split
+  $server = Start-Process powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $repo 'serve.ps1')`"", '-Port', $Port) -WindowStyle Hidden -PassThru
   try {
     $base = "http://localhost:$Port/infiniviz-website/"
     $ready = $false

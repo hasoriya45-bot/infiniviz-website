@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { PROJECTS, CATEGORIES, EXPERIENCES, FEATURED, findProject, imgSrc, imgSrcset } from './projects.js';
+import { PROJECTS, CATEGORIES, EXPERIENCES, imgSrc, imgSrcset } from './projects.js';
 import { showViewerFallback, classifyLoadError } from './viewer-fallback.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,15 +13,22 @@ const ScrollTrigger = window.ScrollTrigger;
 const SHOT_MODE = /[?&](shot|selftest)=/.test(location.search); // automated screenshots/tests: no intro or reveal animations
 const canAnimate = !!(gsap && ScrollTrigger) && !reduceMotion && !SHOT_MODE;
 let lenis = null;
+const pad = (n) => String(n).padStart(2, '0');
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const whatsappUrl = (text = CONFIG.whatsappMessage) =>
   CONFIG.whatsapp ? `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(text)}` : '';
 
 /* ---------------- Smooth scroll ---------------- */
+/**
+ * Lenis smooths wheel scrolling only (touch keeps the phone's native momentum). It is driven by
+ * GSAP's ticker, so Lenis, ScrollTrigger and every scrubbed animation share one frame loop, and
+ * ScrollTrigger updates on every Lenis scroll event. A lerp of 0.1 settles in about a third of a
+ * second: smooth without feeling heavy. Off for reduced motion and automated tests.
+ */
 function initSmoothScroll() {
   if (reduceMotion || SHOT_MODE || typeof window.Lenis !== 'function') return;
-  lenis = new window.Lenis({ duration: 1.15, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true });
+  lenis = new window.Lenis({ lerp: 0.1, wheelMultiplier: 1, smoothWheel: true, syncTouch: false });
   if (gsap && ScrollTrigger) {
     lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add((t) => lenis.raf(t * 1000));
@@ -34,7 +41,8 @@ function initSmoothScroll() {
 
 export function scrollToEl(el) {
   if (!el) return;
-  if (lenis) lenis.scrollTo(el, { offset: 0, duration: 1.4 });
+  // If something above changes height on the way (an image or a 3D viewer starting), finish the trip.
+  if (lenis) lenis.scrollTo(el, { offset: 0, duration: 1.2, onComplete: () => { if (Math.abs(el.getBoundingClientRect().top) > 2) lenis.scrollTo(el, { duration: 0.5 }); } });
   else el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
 }
 
@@ -53,14 +61,14 @@ function initAnchors() {
       if (v?.classList.contains('is-ready')) v.dispatchEvent(new Event('ivz:walk'));
       else if (v) v.dataset.autostart = 'walk';
     }
-    if (url.hash === '#top') { lenis ? lenis.scrollTo(0, { duration: 1.4 }) : scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); }
+    if (url.hash === '#top') { lenis ? lenis.scrollTo(0, { duration: 1.2 }) : scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); }
     else scrollToEl(target);
     history.replaceState(null, '', url.hash === '#top' ? location.pathname + location.search : url.hash);
   });
-  // Arriving on the home page with a hash from another page.
+  // Arriving with a hash from another page: jump once the layout (and pinned sections) are measured.
   if (location.hash && location.hash.length > 1) {
     const t = document.getElementById(location.hash.slice(1));
-    if (t) setTimeout(() => t.scrollIntoView({ block: 'start' }), 60);
+    if (t) addEventListener('load', () => setTimeout(() => (lenis ? lenis.scrollTo(t, { immediate: true }) : t.scrollIntoView({ block: 'start' })), 60), { once: true });
   }
 }
 
@@ -79,16 +87,6 @@ function initHeader() {
   };
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
-
-  // Active section highlight.
-  const links = $$('.nav-list a[href^="#"]');
-  const map = new Map(links.map((a) => [a.getAttribute('href').slice(1), a]));
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => {
-      if (en.isIntersecting) links.forEach((a) => a.classList.toggle('is-active', a === map.get(en.target.id)));
-    });
-  }, { rootMargin: '-45% 0px -50% 0px' });
-  map.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
 }
 
 function closeMenu() {
@@ -106,6 +104,10 @@ function initMenu() {
   const menu = $('#mobile-menu'), btn = $('.nav-toggle');
   if (!menu || !btn) return;
   menu.inert = true;
+  // start fetching the preview image as soon as the menu is likely to open
+  const warm = () => { const im = $('[data-menu-preview] img', menu); if (im) im.loading = 'eager'; };
+  btn.addEventListener('pointerenter', warm, { once: true });
+  btn.addEventListener('focus', warm, { once: true });
   btn.addEventListener('click', () => {
     if (menu.classList.contains('is-open')) return closeMenu();
     menu.classList.add('is-open');
@@ -119,20 +121,18 @@ function initMenu() {
   menu.addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
-  // Desktop: hovering a chapter swaps the preview image with a louvre transition.
+  // Desktop: hovering a chapter cross-fades the preview image.
   const preview = $('[data-menu-preview]');
   const previewImg = preview && $('img', preview);
   if (preview && previewImg) {
-    let current = previewImg.getAttribute('src');
+    let current = previewImg.getAttribute('src'), timer = 0;
     const show = (src) => {
       if (!src || src === current) return;
       current = src;
-      const swap = () => { previewImg.src = src; };
-      if (gsap && !reduceMotion) {
-        gsap.timeline()
-          .to(preview, { '--o': 0, duration: 0.28, ease: 'power2.in', onComplete: swap })
-          .to(preview, { '--o': 1, duration: 0.55, ease: 'power3.out' });
-      } else swap();
+      if (reduceMotion) { previewImg.src = src; return; }
+      preview.classList.add('is-swapping');
+      clearTimeout(timer);
+      timer = setTimeout(() => { previewImg.src = src; previewImg.decode?.().catch(() => {}).finally(() => preview.classList.remove('is-swapping')); }, 220);
     };
     $$('[data-menu-img]', menu).forEach((a) => {
       a.addEventListener('mouseenter', () => show(a.dataset.menuImg));
@@ -152,9 +152,8 @@ function initMenu() {
 /* ---------------- Loader ---------------- */
 /**
  * Full-screen loader (once per session; skipped for reduced motion and automated tests).
- * The % follows real loading of the hero image and web fonts, with a short minimum time
- * so it reads as an intro. It then closes its louvres to reveal the hero.
- * `introDone` resolves when the hero can start animating.
+ * The % follows real loading of the hero image and web fonts, with a short minimum time so it
+ * reads as an intro; then the panel lifts away. `introDone` resolves when the hero can animate.
  */
 let introDone = Promise.resolve();
 function initLoader() {
@@ -162,24 +161,24 @@ function initLoader() {
   if (!intro || intro.hidden) return;
   if (SHOT_MODE || reduceMotion) { intro.hidden = true; return; }
   intro.classList.add('is-managed');
-  const countEl = $('[data-intro-count]', intro);
-  const heroImg = $('[data-hero-media] img');
+  const countEl = $('[data-intro-count]', intro), bar = $('[data-intro-bar]', intro);
+  const heroImg = $('[data-hero-img]');
   const tasks = [];
   if (heroImg && !heroImg.complete) tasks.push(new Promise((r) => { heroImg.addEventListener('load', r, { once: true }); heroImg.addEventListener('error', r, { once: true }); }));
   if (document.fonts?.ready) tasks.push(document.fonts.ready.catch(() => {}));
   let loaded = 0;
   tasks.forEach((t) => t.then(() => { loaded++; }));
-  const MIN_MS = 1300, MAX_MS = 3200, t0 = performance.now();
+  const MIN_MS = 1200, MAX_MS = 3200, t0 = performance.now();
   let shown = 0;
   introDone = new Promise((resolve) => {
     const finish = () => {
       countEl.textContent = '100';
+      if (bar) bar.style.transform = 'scaleX(1)';
       resolve();
       if (gsap) {
         gsap.timeline({ onComplete: () => { intro.hidden = true; } })
-          .to($('.intro-count', intro), { autoAlpha: 0, y: -20, duration: 0.35, ease: 'power2.in' })
-          .fromTo(intro, { '--o': 1 }, { '--o': 0, duration: 0.95, ease: 'power3.inOut' }, 0.15);
-        intro.classList.add('lv-mask');
+          .to($('.intro-count', intro), { yPercent: -30, autoAlpha: 0, duration: 0.5, ease: 'power2.in' })
+          .to(intro, { clipPath: 'inset(0 0 100% 0)', duration: 1, ease: 'expo.inOut' }, 0.2);
       } else {
         intro.classList.add('is-out');
         setTimeout(() => { intro.hidden = true; }, 650);
@@ -192,75 +191,88 @@ function initLoader() {
       shown += (target - shown) * 0.14;
       if (target >= 100 && shown > 99.2) return finish();
       countEl.textContent = String(Math.floor(shown));
+      if (bar) bar.style.transform = `scaleX(${shown / 100})`;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
 }
 
-/* ---------------- Chapter indicator ---------------- */
-function initChapterIndicator() {
-  const ind = $('[data-chapter-ind]');
-  const chapters = $$('[data-chapter]');
-  if (!ind || !chapters.length) return;
-  const num = $('[data-ci-num]', ind), name = $('[data-ci-name]', ind), bars = $$('[data-ci-bars] i', ind);
-  const total = bars.length;
-  // On phones the marker would sit over text, so it only flashes up when the chapter changes.
-  const phone = matchMedia('(max-width: 700px)');
-  let last = null, hideTimer = 0;
-  const set = (el) => {
-    if (!el || el.id === 'experience') { ind.classList.remove('is-on'); last = el?.dataset.chapter; return; } // keep the 3D viewer's controls clear
-    const n = parseInt(el.dataset.chapter, 10);
-    num.textContent = `${el.dataset.chapter} / ${String(total).padStart(2, '0')}`;
-    name.textContent = el.dataset.chapterName;
-    bars.forEach((b, k) => b.classList.toggle('is-done', k < n));
-    if (phone.matches && last === el.dataset.chapter) return;
-    last = el.dataset.chapter;
-    ind.classList.add('is-on');
-    clearTimeout(hideTimer);
-    if (phone.matches) hideTimer = setTimeout(() => ind.classList.remove('is-on'), 2200);
+/* ---------------- Chapter rail (fixed, right edge) ---------------- */
+/** Scroll progress, a tick per chapter and the current chapter's number and name. */
+function initRail() {
+  const rail = $('[data-rail]');
+  const chapters = $$('main > [data-chapter]').filter((c, i, a) => a.findIndex((x) => x.dataset.chapter === c.dataset.chapter) === i);
+  if (!rail || !chapters.length) return;
+  const fill = $('[data-rail-fill]', rail), marks = $('[data-rail-marks]', rail);
+  const num = $('[data-rail-num]', rail), name = $('[data-rail-name]', rail);
+  let tops = [];
+  const measure = () => {
+    const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    tops = chapters.map((c) => c.getBoundingClientRect().top + scrollY);
+    marks.innerHTML = tops.map((t) => `<li style="top:${(Math.min(1, t / max) * 100).toFixed(2)}%"></li>`).join('');
   };
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((en) => { if (en.isIntersecting) set(en.target); });
-  }, { rootMargin: '-50% 0px -50% 0px' });
-  chapters.forEach((c) => io.observe(c));
-  // Hide again over the hero.
-  const hero = $('.hero');
-  if (hero) new IntersectionObserver(([en]) => { if (en.isIntersecting) { ind.classList.remove('is-on'); last = null; } }, { rootMargin: '0px 0px -50% 0px' }).observe(hero);
-  // ...and over the tower study, which sits between the hero and chapter 01.
-  const tower = $('[data-tower]');
-  if (tower) new IntersectionObserver(([en]) => { if (en.isIntersecting) { ind.classList.remove('is-on'); last = null; } }, { rootMargin: '-50% 0px -50% 0px' }).observe(tower);
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    const p = Math.min(1, Math.max(0, scrollY / max));
+    fill.style.transform = `scaleY(${p})`;
+    rail.style.setProperty('--rail-y', `${(p * 100).toFixed(2)}%`);
+    const mid = scrollY + innerHeight * 0.5;
+    let k = -1;
+    tops.forEach((t, i) => { if (mid >= t) k = i; });
+    rail.classList.toggle('is-on', k >= 0);
+    if (k >= 0) { num.textContent = chapters[k].dataset.chapter; name.textContent = chapters[k].dataset.chapterName; }
+  };
+  const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+  measure(); update();
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', () => { measure(); onScroll(); });
+  addEventListener('load', () => { measure(); onScroll(); });
+  ScrollTrigger?.addEventListener?.('refresh', () => { measure(); onScroll(); });
 }
 
-/* ---------------- Featured frames (Work) ---------------- */
-function initFeatured() {
-  const stage = $('[data-featured-stage]');
-  if (!stage) return;
-  const list = FEATURED.map((f) => ({ ...f, p: findProject(f.slug) })).filter((f) => f.p);
-  const pad = (n) => String(n).padStart(2, '0');
-  stage.insertAdjacentHTML('beforeend', list.map(({ p, focus }, i) => `
-    <article class="featured-frame lv-mask" style="z-index:${i + 1}" data-featured-frame>
-      <img src="${imgSrc(p, 1600)}" srcset="${imgSrcset(p)}" sizes="100vw" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" loading="lazy" decoding="async" style="object-position:${focus || '50% 50%'}">
-      <div class="ff-scrim" aria-hidden="true"></div>
-      <div class="ff-info" data-ff-info>
-        <p class="ff-num">${pad(i + 1)}<small>/ ${pad(list.length)}</small></p>
-        <div>
-          <div class="ff-chips">${p.type.split('·').map((t) => `<span class="chip">${escapeHtml(t.trim())}</span>`).join('')}</div>
-          <h3 class="ff-title">${escapeHtml(p.title)}</h3>
-          <p class="ff-sum">${escapeHtml(p.summary)}</p>
-        </div>
-        <a class="round-btn" href="project.html?p=${encodeURIComponent(p.slug)}" aria-label="View project: ${escapeHtml(p.title)}"><span>View<br>project</span></a>
-      </div>
-    </article>`).join(''));
-  const bar = $('[data-featured-bar]');
-  if (bar) bar.innerHTML = list.map(() => '<li><i></i></li>').join('');
+/* ---------------- Chapter tones: the page colour eases between chapters ---------------- */
+function initTones() {
+  if (!canAnimate) return;
+  const set = (tone) => { if (root.dataset.pageTone !== tone) root.dataset.pageTone = tone; };
+  $$('main > section[data-tone]').forEach((s) => {
+    ScrollTrigger.create({ trigger: s, start: 'top 55%', end: 'bottom 55%', onToggle: (st) => { if (st.isActive) set(s.dataset.tone); } });
+  });
+  set('night');
 }
 
-/* ---------------- Projects gallery (home) ---------------- */
+/* ---------------- Selected work (home) ---------------- */
 /**
- * Editorial rhythm on a 12-column grid: rows of [wide 7 + mid 5], [three thirds], [mid 5 + wide 7].
- * The tail is adjusted so a row is never left half empty.
+ * An editorial rhythm on the 12-column grid instead of a uniform card grid. Rows repeat:
+ *   [large 7 cols + small 4 cols set lower] · [small 4 cols + large 6 cols set lower] · [feature]
+ * Small and large cards keep each render's own proportions; the feature row shows a landscape
+ * render full width (21:9) or sets a portrait render beside its title.
  */
+const WORK_PATTERN = ['w-big', 'w-small-r', 'w-small-l', 'w-big-r', 'feature'];
+const landscape = (p) => p.w / p.h > 1.15;
+function workCard(p, slot, n) {
+  const cls = slot === 'feature' ? (landscape(p) ? 'w-feature' : 'w-split') : slot;
+  const sizes = cls === 'w-feature' ? '100vw' : cls === 'w-big' || cls === 'w-big-r' ? '(max-width: 700px) 100vw, 58vw' : '(max-width: 700px) 100vw, 34vw';
+  return `
+    <article class="project-card ${cls}">
+      <a class="project-link" href="project.html?p=${encodeURIComponent(p.slug)}" aria-label="${escapeHtml(p.title)}: ${escapeHtml(p.type)}">
+        <div class="media-frame" data-card-mask style="aspect-ratio:${p.w} / ${p.h}">
+          <img src="${imgSrc(p, 800)}" srcset="${imgSrcset(p)}" sizes="${sizes}" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" ${n < 2 ? '' : 'loading="lazy"'} decoding="async">
+        </div>
+        <div class="project-meta">
+          <span class="project-index">${pad(PROJECTS.indexOf(p) + 1)}</span>
+          <h3 class="project-title">${escapeHtml(p.title)}</h3>
+          <span class="project-arrow" aria-hidden="true">→</span>
+          <p class="label project-type">${escapeHtml(p.type)}</p>
+          <p class="project-sum">${escapeHtml(p.summary)}</p>
+        </div>
+      </a>
+    </article>`;
+}
+
+/** Older layout helper, still used by the project detail page's "related" grid. */
 export function layoutClasses(count) {
   const rows = [['is-wide', 'is-mid'], ['', '', ''], ['is-mid', 'is-wide']];
   const out = [];
@@ -274,24 +286,17 @@ export function layoutClasses(count) {
   }
   return out;
 }
-
 export function projectCard(p, cls = '', { eager = false } = {}) {
-  const sizes = cls === 'is-full' ? '100vw' : cls === 'is-wide' ? '(max-width: 700px) 100vw, 58vw' : cls === 'is-mid' ? '(max-width: 700px) 100vw, 42vw' : '(max-width: 700px) 100vw, (max-width: 900px) 50vw, 33vw';
-  const chips = p.type.split('·').map((t) => `<span class="chip">${escapeHtml(t.trim())}</span>`).join('');
+  const sizes = cls === 'is-full' ? '100vw' : cls === 'is-wide' ? '(max-width: 700px) 100vw, 58vw' : '(max-width: 700px) 100vw, 33vw';
   return `
     <article class="project-card ${cls}">
       <a class="project-link" href="project.html?p=${encodeURIComponent(p.slug)}" aria-label="${escapeHtml(p.title)}: ${escapeHtml(p.type)}">
-        <div class="project-media lv-mask" data-card-lv>
-          <img src="${imgSrc(p, 800)}" srcset="${imgSrcset(p)}" sizes="${sizes}" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" ${eager ? '' : 'loading="lazy"'} decoding="async">
-          <span class="round-btn project-view" aria-hidden="true"><span>View<br>project</span></span>
-        </div>
+        <div class="media-frame"><img src="${imgSrc(p, 800)}" srcset="${imgSrcset(p)}" sizes="${sizes}" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" ${eager ? '' : 'loading="lazy"'} decoding="async"></div>
         <div class="project-meta">
-          <span class="project-index">${String(PROJECTS.indexOf(p) + 1).padStart(2, '0')}</span>
-          <div class="project-text">
-            <div class="project-chips">${chips}</div>
-            <h3 class="project-title">${escapeHtml(p.title)}</h3>
-            <p>${escapeHtml(p.summary)}</p>
-          </div>
+          <span class="project-index">${pad(PROJECTS.indexOf(p) + 1)}</span>
+          <h3 class="project-title">${escapeHtml(p.title)}</h3>
+          <span class="project-arrow" aria-hidden="true">→</span>
+          <p class="label project-type">${escapeHtml(p.type)}</p>
         </div>
       </a>
     </article>`;
@@ -299,7 +304,7 @@ export function projectCard(p, cls = '', { eager = false } = {}) {
 
 /** Projects currently shown in the Work grid (follows the filter); the gallery opens on this list. */
 let currentList = PROJECTS;
-/** Set by initAnimations: louvre-reveals the cards of a freshly rendered grid. */
+/** Set by initAnimations: reveals the cards of a freshly rendered grid. */
 let revealCards = null;
 
 function initProjects() {
@@ -307,7 +312,7 @@ function initProjects() {
   if (!grid || !filtersEl) return;
   const count = (id) => (id === 'all' ? PROJECTS.length : PROJECTS.filter((p) => p.categories.includes(id)).length);
   filtersEl.innerHTML = CATEGORIES.map((c, n) =>
-    `<button class="filter" type="button" data-filter="${c.id}" aria-pressed="${n === 0}">${escapeHtml(c.label)} <sup>${String(count(c.id)).padStart(2, '0')}</sup></button>`
+    `<button class="filter" type="button" data-filter="${c.id}" aria-pressed="${n === 0}">${escapeHtml(c.label)}<sup>${pad(count(c.id))}</sup></button>`
   ).join('') + `<span class="filter-count" data-filter-count aria-live="polite"></span>`
     + `<button class="gallery-open" type="button" data-gallery-open aria-haspopup="dialog">Fullscreen gallery <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>`;
   const countEl = $('[data-filter-count]', filtersEl);
@@ -315,9 +320,8 @@ function initProjects() {
   const render = (id) => {
     const list = id === 'all' ? PROJECTS : PROJECTS.filter((p) => p.categories.includes(id));
     currentList = list;
-    const classes = layoutClasses(list.length);
-    grid.innerHTML = list.map((p, n) => projectCard(p, classes[n], { eager: n < 2 })).join('');
-    countEl.textContent = `${String(list.length).padStart(2, '0')} projects`;
+    grid.innerHTML = list.map((p, n) => workCard(p, WORK_PATTERN[n % WORK_PATTERN.length], n)).join('');
+    countEl.textContent = `${pad(list.length)} projects`;
     initCursorTargets(grid);
     revealCards?.(grid);
   };
@@ -327,16 +331,13 @@ function initProjects() {
     const btn = e.target.closest('[data-filter]');
     if (!btn || btn.getAttribute('aria-pressed') === 'true') return;
     $$('[data-filter]', filtersEl).forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    if (reduceMotion) return render(btn.dataset.filter);
+    if (reduceMotion) { render(btn.dataset.filter); ScrollTrigger?.refresh(); return; }
     grid.classList.add('is-switching');
     setTimeout(() => {
       render(btn.dataset.filter);
       requestAnimationFrame(() => {
         grid.classList.add('is-switching');
-        requestAnimationFrame(() => {
-          grid.classList.remove('is-switching');
-          ScrollTrigger?.refresh();
-        });
+        requestAnimationFrame(() => { grid.classList.remove('is-switching'); ScrollTrigger?.refresh(); });
       });
     }, 380);
   });
@@ -344,8 +345,8 @@ function initProjects() {
 
 /* ---------------- Fullscreen gallery ---------------- */
 /**
- * Opens on the projects currently shown in the grid. Each image opens over the last with
- * louvres. Keyboard: arrows, Esc; touch: swipe. Focus stays inside while open.
+ * Opens on the projects currently shown in the grid. Each image wipes in over the last.
+ * Keyboard: arrows, Esc; touch: swipe. Focus stays inside while open.
  */
 function initGallery() {
   const g = $('[data-gallery]');
@@ -353,14 +354,13 @@ function initGallery() {
   const stage = $('[data-gallery-stage]', g);
   const idxEl = $('[data-g-index]', g), totalEl = $('[data-g-total]', g);
   const titleEl = $('[data-g-title]', g), chipsEl = $('[data-g-chips]', g), linkEl = $('[data-g-link]', g);
-  const pad = (n) => String(n).padStart(2, '0');
   let list = PROJECTS, i = 0, lastFocus = null;
 
   const show = (n, dir = 1) => {
     i = (n + list.length) % list.length;
     const p = list[i];
     const fig = document.createElement('figure');
-    fig.className = 'g-slide lv-mask';
+    fig.className = 'g-slide';
     fig.innerHTML = `<img src="${imgSrc(p, 1600)}" srcset="${imgSrcset(p)}" sizes="100vw" alt="${escapeHtml(p.alt)}" width="${p.w}" height="${p.h}" decoding="async">`;
     stage.appendChild(fig);
     idxEl.textContent = pad(i + 1);
@@ -370,9 +370,9 @@ function initGallery() {
     linkEl.href = `project.html?p=${encodeURIComponent(p.slug)}`;
     const old = [...stage.children].slice(0, -1);
     if (gsap && !reduceMotion) {
-      gsap.fromTo(fig, { '--o': 0 }, { '--o': 1, duration: 0.85, ease: 'power3.inOut', onComplete: () => { fig.classList.add('is-open'); old.forEach((o) => o.remove()); } });
-      gsap.fromTo($('img', fig), { xPercent: 3 * dir, scale: 1.04 }, { xPercent: 0, scale: 1, duration: 1.1, ease: 'power3.out' });
-    } else { fig.classList.add('is-open'); old.forEach((o) => o.remove()); }
+      gsap.fromTo(fig, { clipPath: dir > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0%)', duration: 0.9, ease: 'expo.inOut', onComplete: () => old.forEach((o) => o.remove()) });
+      gsap.fromTo($('img', fig), { xPercent: 4 * dir, scale: 1.04 }, { xPercent: 0, scale: 1, duration: 1.2, ease: 'power3.out' });
+    } else old.forEach((o) => o.remove());
   };
 
   const open = (start = 0) => {
@@ -423,22 +423,19 @@ function initExperiences() {
   const el = $('[data-experiences]');
   if (!el) return;
   el.innerHTML = EXPERIENCES.map((x, n) => `
-    <article class="experience-row" data-reveal>
-      <span class="num">${String(n + 1).padStart(2, '0')}</span>
+    <article class="experience-row">
+      <span class="num">${pad(n + 1)}</span>
       <div><span class="chip">${escapeHtml(x.type)}</span><h4 class="experience-title">${escapeHtml(x.title)}</h4></div>
       <p>${escapeHtml(x.text)}</p>
       <div class="experience-actions">
-        <a class="btn btn--small btn--pill" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Open 3D view <span aria-hidden="true">↗</span></a>
+        <a class="btn btn--small" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Open 3D view <span aria-hidden="true">↗</span></a>
         ${x.source ? `<a class="link-arrow" href="${escapeHtml(x.source)}" target="_blank" rel="noopener noreferrer">GitHub project ↗</a>` : ''}
       </div>
     </article>`).join('');
 }
 
 /* ---------------- 3D viewer (lazy) ---------------- */
-/**
- * Section 04: the InfiniViz Residence, a photoreal interior built in code with Three.js
- * (js/interior/). Loaded only when the section approaches the screen.
- */
+/** Chapter 03: the InfiniViz Residence (js/interior/). Loaded only when the chapter approaches. */
 let startViewer = () => Promise.resolve();
 function initViewerLazy() {
   const el = $('[data-viewer]');
@@ -456,11 +453,11 @@ function initViewerLazy() {
 }
 
 /* ---------------- Tower study (lazy) ---------------- */
-/** #tower: a pinned 3D tower behind scrolling captions (js/tower.js). Starts once the page has loaded. */
+/** #tower: a pinned 3D tower behind scrolling captions (js/tower/). Starts once the page has loaded. */
 function initTower() {
   const el = $('[data-tower]');
   if (!el) return;
-  const start = () => import('./tower.js')
+  const start = () => import('./tower/scene.js')
     .then((m) => m.createTower(el, { animate: canAnimate, reduceMotion, finePointer, modelUrl: CONFIG.tower?.model || '' }))
     .catch((err) => {
       el.classList.remove('is-loading');
@@ -491,9 +488,11 @@ async function runSelftest() {
   const fail = (m) => res.failures.push(m);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   try {
-    for (const id of ['top', 'about', 'services', 'work', 'experience', 'process', 'contact', 'location']) if (!document.getElementById(id)) fail(`section #${id} missing`);
+    for (const id of ['top', 'tower', 'about', 'services', 'work', 'experience', 'process', 'contact', 'location']) if (!document.getElementById(id)) fail(`section #${id} missing`);
     res.checks.projectCards = $$('.project-card').length;
     if (res.checks.projectCards !== PROJECTS.length) fail(`expected ${PROJECTS.length} project cards, found ${res.checks.projectCards}`);
+    res.checks.brokenImages = $$('img').filter((im) => im.complete && im.currentSrc && !im.naturalWidth).map((im) => im.currentSrc.split('/').pop());
+    res.checks.brokenImages.forEach((f) => fail(`image failed to load: ${f}`));
     res.checks.overflowX = document.documentElement.scrollWidth - innerWidth;
     if (res.checks.overflowX > 1) fail(`page is ${res.checks.overflowX}px wider than the screen`);
     res.checks.whatsapp = !!$('a[href^="https://wa.me/"]');
@@ -671,17 +670,23 @@ function initCursorTargets(scope = document) {
 function initCursor() {
   cursorEl = $('[data-cursor]');
   if (!cursorEl || !finePointer || reduceMotion) { cursorEl?.remove(); cursorEl = null; return; }
-  let x = innerWidth / 2, y = innerHeight / 2, cx = x, cy = y;
-  addEventListener('pointermove', (e) => { x = e.clientX; y = e.clientY; cursorEl.classList.add('is-visible'); }, { passive: true });
+  let x = innerWidth / 2, y = innerHeight / 2, cx = x, cy = y, moving = false;
+  const loop = () => {
+    cx += (x - cx) * 0.2; cy += (y - cy) * 0.2;
+    cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+    if (Math.abs(x - cx) + Math.abs(y - cy) > 0.3) requestAnimationFrame(loop); else moving = false;
+  };
+  addEventListener('pointermove', (e) => {
+    x = e.clientX; y = e.clientY; cursorEl.classList.add('is-visible');
+    if (!moving) { moving = true; requestAnimationFrame(loop); }
+  }, { passive: true });
   document.addEventListener('pointerleave', () => cursorEl.classList.remove('is-visible'));
-  const loop = () => { cx += (x - cx) * 0.2; cy += (y - cy) * 0.2; cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0)`; requestAnimationFrame(loop); };
-  loop();
   initCursorTargets();
 }
 
-/* ---------------- Animations ---------------- */
-/** Wraps each word of an element in <span class="w">, keeping inline markup such as <em>. */
-function splitWords(el) {
+/* ---------------- Text splitting ---------------- */
+/** Wraps each word in <span class="w"><span>…</span></span> (masked line reveals), keeping inline markup such as <em>. */
+function splitWords(el, inner = false) {
   const out = [];
   const walk = (node) => {
     [...node.childNodes].forEach((n) => {
@@ -691,8 +696,10 @@ function splitWords(el) {
           if (!part) return;
           if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); return; }
           const s = document.createElement('span');
-          s.className = 'w'; s.textContent = part;
-          frag.appendChild(s); out.push(s);
+          s.className = 'w';
+          if (inner) { const i = document.createElement('span'); i.textContent = part; s.appendChild(i); out.push(i); }
+          else { s.textContent = part; out.push(s); }
+          frag.appendChild(s);
         });
         n.replaceWith(frag);
       } else if (n.nodeType === Node.ELEMENT_NODE) walk(n);
@@ -702,111 +709,94 @@ function splitWords(el) {
   return out;
 }
 
+/* ---------------- Process: sticky counter follows the step in view ---------------- */
+function initProcess() {
+  const steps = $$('[data-step]'), numEl = $('[data-process-num]');
+  if (!steps.length) return;
+  const set = (i) => { steps.forEach((s, k) => s.classList.toggle('is-active', k === i)); if (numEl) numEl.textContent = pad(i + 1); };
+  set(0);
+  const io = new IntersectionObserver((en) => {
+    en.forEach((e) => { if (e.isIntersecting) set(steps.indexOf(e.target)); });
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  steps.forEach((s) => io.observe(s));
+}
+
+/* ---------------- Motion system ---------------- */
+/**
+ * Scrubbed (follows the scroll position, reverses naturally): hero image drift, parallax, the
+ * studio statement filling in, the contact image, the page colour between chapters.
+ * Entering reveals (short, replay in reverse when scrolled back above): masked lines of display
+ * type, image masks that wipe up while the image settles, and a soft rise for text blocks.
+ * Reduced motion and automated tests: everything is shown in its final state, nothing moves.
+ */
 function initAnimations() {
   if (!canAnimate) { root.classList.add('anim-off'); return; }
   root.classList.add('anim-on');
   gsap.registerPlugin(ScrollTrigger);
+  const enter = (trigger, start = 'top 86%') => ({ trigger, start, toggleActions: 'play none none reverse' });
 
-  // Hero: louvres open on the render, the wordmark's fins open, the title rises.
+  // Hero: entrance after the loader, then drift and fade as the page leaves it.
   if ($('.hero-title')) {
-    const heroLv = $('[data-hero-lv]');
+    const img = $('[data-hero-img]');
     const tl = gsap.timeline({ paused: true });
-    if (heroLv) {
-      tl.fromTo(heroLv, { '--o': 0 }, { '--o': 1, duration: 1.5, ease: 'power3.inOut', onComplete: () => heroLv.classList.add('is-open') }, 0)
-        .fromTo($('img', heroLv), { scale: 1.16 }, { scale: 1, duration: 2.6, ease: 'power3.out' }, 0);
-    }
-    tl.fromTo('.hero-word', { '--o': 0, y: 30 }, { '--o': 1, y: 0, duration: 1.4, ease: 'power3.out' }, 0.35)
-      .fromTo('.hero-title .line > span', { y: 0, yPercent: 105 }, { y: 0, yPercent: 0, duration: 1.4, ease: 'expo.out', stagger: 0.1 }, 0.6)
-      .fromTo('[data-hero-fade]', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 1.1, ease: 'power3.out', stagger: 0.08 }, 0.8);
+    tl.fromTo('[data-hero-media]', { clipPath: 'inset(12% 8% 12% 8%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.8, ease: 'expo.inOut' }, 0)
+      .fromTo(img, { scale: 1.25 }, { scale: 1.06, duration: 2.6, ease: 'power3.out' }, 0)
+      // (y: 0 clears the CSS start offset, which GSAP would otherwise read as pixels and keep)
+      .fromTo('.hero-title .line > span', { y: 0, yPercent: 106 }, { y: 0, yPercent: 0, duration: 1.5, ease: 'expo.out', stagger: 0.09 }, 0.7)
+      .fromTo('.hero [data-hero-fade]', { autoAlpha: 0, y: 20 }, { autoAlpha: 1, y: 0, duration: 1.1, ease: 'power3.out', stagger: 0.07 }, 1.0);
     introDone.then(() => tl.play());
-    gsap.to('.hero-content', { yPercent: -10, autoAlpha: 0.15, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
-    gsap.to('[data-hero-media]', { yPercent: 16, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+    gsap.to('[data-hero-media]', { yPercent: 14, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+    gsap.to('.hero-grid', { yPercent: -8, autoAlpha: 0.1, ease: 'none', scrollTrigger: { trigger: '.hero', start: '30% top', end: 'bottom top', scrub: true } });
   }
 
-  // Prologue: the statement fills in word by word as it scrolls through the screen.
-  $$('[data-word-fill]').forEach((el) => {
-    const words = splitWords(el);
-    gsap.fromTo(words, { opacity: 0.16 }, { opacity: 1, ease: 'none', stagger: 0.1, scrollTrigger: { trigger: el, start: 'top 80%', end: 'bottom 40%', scrub: 0.6 } });
+  // Display headings: each word rises from behind its own mask.
+  $$('[data-lines]').forEach((el) => {
+    const words = splitWords(el, true);
+    gsap.fromTo(words, { y: 0, yPercent: 110 }, { y: 0, yPercent: 0, duration: 1.2, ease: 'expo.out', stagger: 0.045, scrollTrigger: enter(el, 'top 88%') });
   });
 
-  // Work grid cards: louvres open as each card enters (re-run whenever the filter re-renders the grid).
+  // Studio statement: the words fill in as it scrolls through the screen.
+  $$('[data-word-fill]').forEach((el) => {
+    const words = splitWords(el);
+    gsap.fromTo(words, { opacity: 0.14 }, { opacity: 1, ease: 'none', stagger: 0.1, scrollTrigger: { trigger: el, start: 'top 80%', end: 'bottom 42%', scrub: 0.6 } });
+  });
+
+  // Image masks: wipe up while the image settles from a slight zoom.
+  const mask = (frame, start = 'top 86%') => {
+    const img = $('img', frame);
+    const tl = gsap.timeline({ scrollTrigger: enter(frame, start) });
+    tl.fromTo(frame, { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.3, ease: 'expo.inOut' });
+    if (img && !img.hasAttribute('data-parallax')) tl.fromTo(img, { scale: 1.18 }, { scale: 1, duration: 1.8, ease: 'power3.out' }, 0);
+    return tl;
+  };
+  $$('[data-mask] .media-frame').forEach((f) => mask(f));
   let cardTweens = [];
   revealCards = (scope) => {
     cardTweens.forEach((t) => { t.scrollTrigger?.kill(); t.kill(); });
-    cardTweens = $$('[data-card-lv]', scope).map((el) => gsap.fromTo(el, { '--o': 0 }, {
-      '--o': 1, duration: 1.2, ease: 'power3.inOut',
-      scrollTrigger: { trigger: el, start: 'top 88%', once: true },
-      onComplete: () => el.classList.add('is-open'),
-    }));
+    cardTweens = $$('[data-card-mask]', scope).map((f) => mask(f, 'top 90%'));
   };
   const grid = $('[data-projects]');
   if (grid) revealCards(grid);
 
-  // Louvre reveals on scroll (images outside the hero and featured frames).
-  $$('[data-louvre]').forEach((el) => {
-    gsap.fromTo(el, { '--o': 0 }, {
-      '--o': 1, duration: 1.5, ease: 'power3.inOut',
-      scrollTrigger: { trigger: el, start: 'top 82%', once: true },
-      onComplete: () => el.classList.add('is-open'),
-    });
-  });
-
-  // Featured frames: pinned louvre sequence on wide screens, one reveal per frame elsewhere.
-  const featured = $('[data-featured]');
-  const frames = $$('[data-featured-frame]');
-  if (featured && frames.length) {
-    const mm = gsap.matchMedia();
-    mm.add('(min-width: 1024px)', () => {
-      featured.classList.add('is-pinned');
-      const bars = $$('[data-featured-bar] i');
-      const info = frames.map((f) => $('[data-ff-info]', f));
-      const tl = gsap.timeline({
-        defaults: { ease: 'none' },
-        scrollTrigger: {
-          trigger: '[data-featured-stage]', start: 'top top', end: () => '+=' + innerHeight * (frames.length - 0.4),
-          pin: true, scrub: 0.7, anticipatePin: 1, invalidateOnRefresh: true,
-          onUpdate: (st) => {
-            const p = st.progress * (frames.length - 1);
-            bars.forEach((b, k) => gsap.set(b, { scaleX: k === 0 ? 1 : Math.min(1, Math.max(0, p - (k - 1))) }));
-          },
-        },
-      });
-      frames.forEach((f, k) => {
-        if (k === 0) return;
-        // Each frame gets one screen of scroll: louvres open in the first 60%, then the frame holds.
-        const at = k - 1;
-        tl.fromTo(f, { '--o': 0 }, { '--o': 1, duration: 0.6, ease: 'power1.inOut' }, at)
-          .fromTo($('img', f), { scale: 1.14 }, { scale: 1, duration: 0.9, ease: 'power1.out' }, at)
-          .to(info[k - 1], { autoAlpha: 0, y: -24, duration: 0.25 }, at)
-          .fromTo(info[k], { autoAlpha: 0, y: 32 }, { autoAlpha: 1, y: 0, duration: 0.35 }, at + 0.42)
-          .to({}, { duration: 0.4 }, at + 0.6);
-      });
-      return () => featured.classList.remove('is-pinned');
-    });
-    mm.add('(max-width: 1023.98px)', () => {
-      frames.forEach((f) => {
-        gsap.fromTo(f, { '--o': 0 }, { '--o': 1, duration: 1.3, ease: 'power3.inOut', scrollTrigger: { trigger: f, start: 'top 85%', once: true } });
-        gsap.fromTo($('img', f), { scale: 1.12 }, { scale: 1, duration: 2, ease: 'power3.out', scrollTrigger: { trigger: f, start: 'top 85%', once: true } });
-      });
-    });
-  }
-
-  // Generic reveals (batched for natural stagger within a row).
+  // Text blocks: a soft rise, batched so items in one row stagger naturally.
   ScrollTrigger.batch('[data-reveal]', {
-    start: 'top 88%',
-    once: true,
-    onEnter: (els) => gsap.fromTo(els, { autoAlpha: 0, y: 36 }, { autoAlpha: 1, y: 0, duration: 1.2, ease: 'power3.out', stagger: 0.09, overwrite: true }),
+    start: 'top 90%',
+    onEnter: (els) => gsap.to(els, { autoAlpha: 1, y: 0, duration: 1.1, ease: 'power3.out', stagger: 0.08, overwrite: true }),
+    onLeaveBack: (els) => gsap.to(els, { autoAlpha: 0, y: 32, duration: 0.5, ease: 'power2.in', overwrite: true }),
   });
 
-  // Gentle parallax on feature images.
-  $$('[data-parallax]').forEach((img) => {
-    gsap.fromTo(img, { yPercent: -8 }, { yPercent: 0, ease: 'none', scrollTrigger: { trigger: img.parentElement, start: 'top bottom', end: 'bottom top', scrub: true } });
+  // Parallax depth (wide screens only: on phones it fights the native scroll).
+  const mm = gsap.matchMedia();
+  mm.add('(min-width: 701px)', () => {
+    $$('[data-parallax]').forEach((img) => {
+      const zoom = parseFloat(getComputedStyle(img).getPropertyValue('--zoom')) || 1; // GSAP owns `scale` once it animates
+      gsap.fromTo(img, { yPercent: -6, scale: zoom }, { yPercent: 6, scale: zoom, ease: 'none', scrollTrigger: { trigger: img.closest('figure') || img.parentElement, start: 'top bottom', end: 'bottom top', scrub: true } });
+    });
+    const fig = $('.contact-figure .media-frame');
+    if (fig) gsap.fromTo('.contact-intro', { y: 80 }, { y: -20, ease: 'none', scrollTrigger: { trigger: '.contact-hero', start: 'top bottom', end: 'bottom 40%', scrub: true } });
   });
 
-  // Process progress line.
-  const line = $('[data-process-line]');
-  if (line) gsap.to(line, { scaleX: 1, ease: 'none', scrollTrigger: { trigger: '.process-track', start: 'top 80%', end: 'bottom 55%', scrub: true } });
-
+  initTones();
   // Refresh once images have their final size.
   addEventListener('load', () => ScrollTrigger.refresh());
 }
@@ -820,8 +810,7 @@ function boot() {
   initFooter();
   if (page === 'home') {
     initLoader();
-    initChapterIndicator();
-    initFeatured();
+    initRail();
     initProjects();
     initGallery();
     initExperiences();
@@ -831,6 +820,7 @@ function boot() {
     initViewerLazy();
     initTower();
     initPointField();
+    initProcess();
   }
   initCursor();
   initAnimations();
